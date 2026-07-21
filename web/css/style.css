@@ -309,10 +309,11 @@ select,input{font-family:var(--body)}
 .cam-modal-head .sub{font-family:var(--mono);font-size:10.5px;color:var(--mut2);letter-spacing:1px;margin-top:2px}
 .cam-close{background:none;border:1px solid var(--edge-hi);color:var(--mut);width:38px;height:38px;border-radius:10px;font-size:17px;transition:.2s}
 .cam-close:hover{color:var(--accent);border-color:var(--accent-2)}
-.cam-grid{flex:1;overflow-y:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:18px;padding:22px 30px 40px;align-content:start}
-.cam-tile{position:relative;background:var(--glass);border:1px solid var(--edge);border-radius:14px;overflow:hidden;box-shadow:var(--shadow)}
+.cam-grid{flex:1;overflow-y:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:18px;padding:22px 30px 40px;align-content:start;align-items:start}
+.cam-tile{position:relative;background:var(--glass);border:1px solid var(--edge);border-radius:14px;overflow:hidden;box-shadow:var(--shadow);display:flex;flex-direction:column}
 .cam-tile.det-fire{border-color:var(--critical);box-shadow:0 0 30px -10px var(--critical)}
-.cam-view{position:relative;aspect-ratio:4/3;background:#05070e;overflow:hidden}
+.cam-view{position:relative;aspect-ratio:4/3;background:#05070e;overflow:hidden;flex:0 0 auto}
+.cam-info{padding:12px 14px;flex:1 1 auto}
 .cam-view canvas,.cam-view img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
 .cam-badge{position:absolute;top:10px;left:10px;z-index:3;display:flex;align-items:center;gap:6px;
   font-family:var(--mono);font-size:10px;font-weight:700;letter-spacing:1px;padding:4px 9px;border-radius:6px;
@@ -322,7 +323,6 @@ select,input{font-family:var(--body)}
 .cam-fps{position:absolute;top:10px;right:10px;z-index:3;font-family:var(--mono);font-size:10px;color:#bfe;background:rgba(4,6,12,.6);padding:3px 8px;border-radius:6px}
 .cam-scanline{position:absolute;left:0;right:0;height:2px;background:linear-gradient(90deg,transparent,rgba(55,236,219,.5),transparent);z-index:2;animation:camScan 3.5s linear infinite}
 @keyframes camScan{0%{top:0}100%{top:100%}}
-.cam-info{padding:12px 14px}
 .cam-title{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .cam-name{font-family:var(--disp);font-size:14px;font-weight:600}
 .cam-zone{font-family:var(--mono);font-size:10px;color:var(--data);letter-spacing:.5px;margin-top:1px}

@@ -39,10 +39,20 @@
     if (warehouse) zoneSel.value = 'Z7';
   }).catch(() => {});
 
-  function open(){ modal.classList.add('on'); }
-  function close(){ stopCamera(); modal.classList.remove('on'); }
+  function open(){ modal.classList.add('on'); sizeOverlay(); }
+  function close(){
+    // keep streaming in the background so detections keep driving the zone —
+    // only the explicit Stop button (or closing the tab) ends the camera
+    modal.classList.remove('on');
+  }
   openBtn.addEventListener('click', open);
   closeBtn.addEventListener('click', close);
+
+  function reflectBtn(){
+    openBtn.innerHTML = streaming
+      ? '📷 Webcam <span style="color:var(--normal)">● LIVE</span>'
+      : '📷 Use My Webcam';
+  }
 
   /* ---- start / stop ---- */
   async function startCamera(){
@@ -81,8 +91,9 @@
     ws.onopen = () => {
       streaming = true;
       startBtn.style.display = 'none'; stopBtn.style.display = '';
-      badge.style.display = ''; sizeOverlay();
-      statEl.textContent = `Streaming to ${zone} · server is detecting… (switch to ◉ LIVE CAM to drive hazards)`;
+      badge.style.display = ''; sizeOverlay(); reflectBtn();
+      statEl.innerHTML = `Streaming to ${zone} · server is detecting… <br>`
+        + `<span style="color:var(--mut2)">You can close this panel — the camera keeps running in the background.</span>`;
       requestAnimationFrame(pump);
     };
     ws.onmessage = (ev) => {
@@ -113,6 +124,7 @@
     startBtn.style.display = ''; stopBtn.style.display = 'none'; badge.style.display = 'none';
     // release the plant zone (clear detection) by pointing the cam idle
     statEl.textContent = 'Stopped.';
+    reflectBtn();
   }
   startBtn.addEventListener('click', startCamera);
   stopBtn.addEventListener('click', stopCamera);
