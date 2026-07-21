@@ -286,4 +286,5 @@ flame (e.g. a lighter). The moment YOLO detects fire:
 
 Switch back to **⎔ SIM** any time — simulation mode is fully preserved.
 #   F i r e  
+ #   F i r e  
  
