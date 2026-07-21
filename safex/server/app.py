@@ -165,6 +165,21 @@ async def api_cameras_add(body: dict):
                            body.get("zone_id"), source=body.get("source", "synthetic"))
 
 
+@app.post("/api/cameras/remove")
+async def api_cameras_remove(body: dict):
+    cams = engine.cameras
+    if not cams:
+        return JSONResponse({"ok": False, "error": "camera subsystem unavailable"}, status_code=400)
+    res = cams.remove_camera(body.get("camera_id"))
+    # clear any CV-driven hazard the deleted camera was leaving in its zone
+    if res.get("ok") and res.get("orphaned"):
+        zid = res.get("zone")
+        engine.cv_flame.pop(zid, None)
+        engine.cv_smoke.pop(zid, None)
+        engine.cv_people.pop(zid, None)
+    return res
+
+
 @app.post("/api/cameras/browser")
 async def api_cameras_browser(body: dict):
     """Create / re-point a browser-fed camera onto a zone. The browser then
@@ -283,4 +298,8 @@ operational review and is not a substitute for a formal RCA investigation.</div>
 
 def run():
     import uvicorn
-    uvicorn.run(app, host=HOST, port=PORT, log_level="warning")
+    # honour the platform-provided PORT (Render/Railway/Heroku set $PORT and
+    # require binding 0.0.0.0); fall back to the local settings otherwise.
+    host = os.environ.get("HOST", "0.0.0.0" if os.environ.get("PORT") else HOST)
+    port = int(os.environ.get("PORT", PORT))
+    uvicorn.run(app, host=host, port=port, log_level="warning")

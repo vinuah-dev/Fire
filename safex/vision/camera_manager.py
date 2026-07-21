@@ -105,6 +105,25 @@ class CameraManager:
         for st in self.streams.values():
             st.stop()
 
+    def remove_camera(self, cam_id):
+        """Delete a camera. Returns the freed zone so the caller can clear any
+        CV-driven hazard it was leaving behind."""
+        st = self.streams.pop(cam_id, None)
+        if st is None:
+            return {"ok": False, "error": "no such camera"}
+        zid = st.cfg.zone_id
+        try:
+            st.stop()
+        except Exception:
+            pass
+        self.centroids.pop(cam_id, None)
+        self._triggers.pop(cam_id, None)
+        self._trig_age.pop(cam_id, None)
+        self._syn_occ.pop(cam_id, None)
+        self.mapper.remove(cam_id)
+        orphan = not any(s.cfg.zone_id == zid for s in self.streams.values())
+        return {"ok": True, "removed": cam_id, "zone": zid, "orphaned": orphan}
+
     # ------------------------------------------------------------- demo trigger
     def trigger(self, cam_id, kind):
         """Simulate a camera detection so Live mode is demoable without hardware."""

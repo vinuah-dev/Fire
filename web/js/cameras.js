@@ -59,6 +59,7 @@
               <div class="cam-zone">ZONE ${c.zone_id} · ${c.source_type}${c.status==='offline'?' · source offline':''}</div></div>
             <div style="display:flex;gap:6px">
               <button class="btn" data-cfg="${c.id}" style="padding:6px 9px;font-size:11px" title="Map a real camera to this room">⚙</button>
+              <button class="btn" data-del="${c.id}" style="padding:6px 9px;font-size:11px" title="Delete this camera">🗑</button>
               <button class="btn" data-trigger="${c.id}" style="padding:6px 11px;font-size:11px">⚡ Fire</button>
             </div>
           </div>
@@ -95,6 +96,7 @@
     grid.querySelectorAll('[data-trigger]').forEach(b => b.addEventListener('click', () => triggerCam(b.dataset.trigger)));
     grid.querySelectorAll('[data-cfg]').forEach(b => b.addEventListener('click', () => {
       const box = grid.querySelector(`[data-cfgbox="${b.dataset.cfg}"]`); box.classList.toggle('on'); }));
+    grid.querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', () => delCam(b.dataset.del)));
     grid.querySelectorAll('[data-apply]').forEach(b => b.addEventListener('click', () => applyCfg(b.dataset.apply)));
     const addTile = grid.querySelector('#camAddTile');
     addTile.querySelector('.cam-add-plus').addEventListener('click', () => addTile.classList.toggle('on'));
@@ -152,6 +154,12 @@
     const r = await SAFEX.post('/api/cameras/config', {camera_id:id, source: src || 'synthetic', zone_id: zone});
     if(r.ok){ SAFEX.toast(`${id} → ${zone}${src?' · '+src:''}`, '⚙'); box.classList.remove('on'); sig=''; }
     else SAFEX.toast(r.error || 'Config failed', '⚠');
+  }
+  async function delCam(id){
+    if(!confirm(`Delete camera ${id}? This removes it from the plant.`)) return;
+    const r = await SAFEX.post('/api/cameras/remove', {camera_id:id});
+    if(r.ok){ SAFEX.toast(`Camera ${id} deleted`, '🗑'); sig=''; }
+    else SAFEX.toast(r.error || 'Delete failed', '⚠');
   }
   async function addCam(){
     const name = document.getElementById('addName').value.trim() || 'New Camera';

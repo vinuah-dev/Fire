@@ -1,27 +1,29 @@
 # ============================================================
 # SAFEX AI — Industrial Safety Intelligence Platform
-# ------------------------------------------------------------
-# CORE (required) — the full control room runs on these alone:
-# dashboard, hazard engine, incidents, evacuation, AI copilot,
-# AND the live camera subsystem in synthetic/demo feed mode
-# (real surveillance-style feeds + fire/smoke/person overlays,
-# Simulation and Live Camera modes, the Camera Monitor page).
-# No GPU, no cloud, no physical camera required.
+# Works locally AND on a remote host (Render, Railway, etc.).
 # ============================================================
+
+# ---- core (always required) ----
 fastapi>=0.110
 uvicorn[standard]>=0.27
 jinja2>=3.1
-opencv-python>=4.9        # camera capture + frame rendering/overlays
-numpy>=1.26               # frame math for the vision pipeline
+numpy>=1.26
 
-# ============================================================
-# OPTIONAL — real YOLOv8 detection on live hardware cameras.
-# Install to point SAFEX at real USB / IP / RTSP cameras and run
-# detection with the bundled models (best.pt, yolov8n.pt):
-#   pip install ultralytics pyttsx3
-# With these + a camera connected, Live Camera mode uses genuine
-# YOLO fire/smoke/person detection instead of synthetic feeds —
-# no code changes, the pipeline is identical.
-# ============================================================
-# ultralytics>=8.1         # YOLOv8 (pulls in torch)
-# pyttsx3>=2.90            # offline voice alerts (browser TTS works without it)
+# IMPORTANT: use the HEADLESS OpenCV build on servers.
+# Plain "opencv-python" needs system GUI libs (libGL) that Render/most
+# containers don't have, and crashes on import with:
+#   ImportError: libGL.so.1: cannot open shared object file
+# Headless has the exact same cv2 API (we never use cv2.imshow), so it
+# works locally too.
+opencv-python-headless>=4.9
+
+# ---- YOLOv8 detection (fire / smoke / person) ----
+# CPU-only torch. The default torch wheel bundles CUDA (~2 GB) and will
+# blow past Render's build limits — this pins the small CPU build (~200 MB).
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.2.2
+ultralytics==8.3.0
+
+# Optional (local only): offline OS voice. Browser TTS is used in the UI,
+# so this is not needed on the server.
+# pyttsx3>=2.90

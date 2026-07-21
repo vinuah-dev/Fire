@@ -55,3 +55,6 @@ class ZoneMapper:
 
     def as_dict(self) -> Dict[str, str]:
         return dict(self._map)
+
+    def remove(self, camera_id: str) -> None:
+        self._map.pop(camera_id, None)
