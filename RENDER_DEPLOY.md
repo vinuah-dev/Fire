@@ -5,6 +5,21 @@ browser webcam**: the browser streams frames to the server, the server runs
 YOLOv8, and sends detections back. For that to work the server needs the YOLO
 stack installed — that's what the updated `requirements.txt` handles.
 
+## 0. Pin Python to 3.11  ← the build-failure fix
+
+Render's newer default is **Python 3.14**, which has **no `torch` wheel** yet —
+that's the `No matching distribution found for torch` build error.
+
+This repo ships a **`.python-version`** file (`3.11.9`) so Render uses 3.11. If
+your build still picks 3.14, also set an environment variable in the Render
+dashboard (this always wins):
+
+```
+PYTHON_VERSION = 3.11.9
+```
+
+(torch, ultralytics, opencv all have solid 3.11 wheels.)
+
 ## 1. Make sure the models are in your repo
 `best.pt` and `yolov8n.pt` must be committed at the project root (they're ~6 MB
 each, fine for Git). Without them the server can't detect.
