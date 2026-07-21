@@ -23,7 +23,7 @@ from typing import Dict, List
 from ..sensors.plant_layout import ZONE_MAP
 from .camera_stream import CameraConfig, CameraStream
 from .tracker import CentroidTracker, OccupancyTracker
-from .zone_mapper import ZoneMapper, zone_name
+from .zone_mapper import ZoneMapper, zone_name, zone_exists
 
 # default fleet — matches the user's Camera → Zone examples
 DEFAULT_CAMERAS = [
@@ -132,7 +132,11 @@ class CameraManager:
 
             for cam_id, st in self.streams.items():
                 zid = st.cfg.zone_id
-                if st.is_live:                                   # real capture + YOLO
+                if st.is_live:                                   # real capture, or browser
+                    if not st.is_active():
+                        # a live source that isn't delivering frames yet (e.g. a
+                        # browser cam before "Start Camera") — don't touch its zone
+                        continue
                     det = st.detection()
                 elif mode == "live":                             # synthetic + live
                     det = self._synthetic_live(cam_id, zid, zstate)
@@ -147,9 +151,9 @@ class CameraManager:
                     # fire/smoke always flow from the camera
                     engine.cv_flame[zid] = float(det["fire_conf"]) if det.get("fire") else 0.0
                     engine.cv_smoke[zid] = float(det["smoke_conf"]) if det.get("smoke") else 0.0
-                    # occupancy: a REAL camera is authoritative (overwrite with what it
-                    # sees); a synthetic feed reads back the engine's own drained count
-                    # so evacuation still empties the zone gradually.
+                    # occupancy: a REAL/browser camera is authoritative (overwrite
+                    # with what it sees); a synthetic feed reads back the engine's
+                    # own drained count so evacuation still empties the zone.
                     if st.is_live:
                         engine.occupancy[zid] = int(det.get("people", 0))
 
@@ -207,6 +211,18 @@ class CameraManager:
     def frame_jpeg(self, cam_id) -> bytes:
         st = self.streams.get(cam_id)
         return st.frame_jpeg() if st else b""
+
+    def ensure_browser_camera(self, zone_id, cam_id="CAM-WEB", name="Browser Camera"):
+        """Create (or re-point) a browser-fed camera mapped to a zone. The
+        visitor's browser streams frames to /ws/camera/<cam_id>."""
+        if not zone_exists(zone_id):
+            return {"ok": False, "error": f"unknown zone {zone_id}"}
+        if cam_id in self.streams:
+            self.configure(cam_id, source="browser", zone_id=zone_id, name=name)
+        else:
+            self.add_camera(cam_id, name, zone_id, source="browser", start=True)
+        return {"ok": True, "camera_id": cam_id, "zone_id": zone_id,
+                "ws": f"/ws/camera/{cam_id}"}
 
     def clear_zone(self, zone_id):
         """Responders dispatched — clear any camera detection driving this zone

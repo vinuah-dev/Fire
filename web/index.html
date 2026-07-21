@@ -181,15 +181,49 @@
       <h2><span class="hicon">◉</span> Camera Monitor</h2>
       <div class="sub" id="camModalSub">Multi-camera plant surveillance · YOLOv8 fire · smoke · person detection</div>
     </div>
-    <button class="cam-close" id="camCloseBtn" aria-label="Close">✕</button>
+    <div style="display:flex;gap:9px;align-items:center">
+      <button class="btn" id="webcamOpenBtn" title="Stream your device's webcam to the plant">📷 Use My Webcam</button>
+      <button class="cam-close" id="camCloseBtn" aria-label="Close">✕</button>
+    </div>
   </div>
   <div class="cam-grid" id="camGrid"></div>
+</div>
+
+<!-- ============ BROWSER WEBCAM (streams visitor's camera to backend) ============ -->
+<div id="webcamModal" class="cam-modal">
+  <div class="cam-modal-head">
+    <div>
+      <h2><span class="hicon">📷</span> My Webcam → Plant Zone</h2>
+      <div class="sub" id="webcamSub">Your browser camera is analysed by the server's YOLO models in real time</div>
+    </div>
+    <button class="cam-close" id="webcamCloseBtn" aria-label="Close">✕</button>
+  </div>
+  <div class="webcam-body">
+    <div class="webcam-controls">
+      <div class="field">
+        <label>Assign this camera to room</label>
+        <div class="select-wrap"><select id="webcamZone"></select></div>
+      </div>
+      <button class="btn" id="webcamStart">▶ Start Camera</button>
+      <button class="btn" id="webcamStop" style="display:none">■ Stop Camera</button>
+      <div class="webcam-stat" id="webcamStat">Idle — pick a room and start your camera.</div>
+      <div class="webcam-hint">Works on the deployed site too: your browser captures the video and
+        sends frames to the server, which runs fire / smoke / person detection and sends the boxes back.
+        Detections drive that room's hazard, alerts and evacuation (in ◉ LIVE CAM mode).</div>
+    </div>
+    <div class="webcam-stage">
+      <video id="webcamVideo" autoplay playsinline muted></video>
+      <canvas id="webcamOverlay"></canvas>
+      <div class="webcam-badge" id="webcamBadge" style="display:none"><span class="rec"></span>LIVE · <span id="webcamFps">0</span> FPS</div>
+    </div>
+  </div>
 </div>
 
 <script src="/js/app.js"></script>
 <script src="/js/floor.js"></script>
 <script src="/js/panels.js"></script>
 <script src="/js/cameras.js"></script>
+<script src="/js/webcam.js"></script>
 <script src="/js/copilot.js"></script>
 <script src="/js/controls.js"></script>
 </body>

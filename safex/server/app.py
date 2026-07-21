@@ -165,6 +165,47 @@ async def api_cameras_add(body: dict):
                            body.get("zone_id"), source=body.get("source", "synthetic"))
 
 
+@app.post("/api/cameras/browser")
+async def api_cameras_browser(body: dict):
+    """Create / re-point a browser-fed camera onto a zone. The browser then
+    streams frames to the returned websocket path (/ws/camera/<camera_id>).
+    This is what lets a Render-deployed backend use the VISITOR's webcam."""
+    cams = engine.cameras
+    if not cams:
+        return JSONResponse({"ok": False, "error": "camera subsystem unavailable"}, status_code=400)
+    return cams.ensure_browser_camera(body.get("zone_id"),
+                                      cam_id=body.get("camera_id", "CAM-WEB"),
+                                      name=body.get("name", "Browser Camera"))
+
+
+@app.websocket("/ws/camera/{camera_id}")
+async def ws_camera(ws: WebSocket, camera_id: str):
+    """Receive JPEG frames from the visitor's browser, run the existing YOLO
+    pipeline on each, and send detections back for on-canvas drawing. Detection
+    also feeds the hazard engine (in Live mode) exactly like any other camera."""
+    await ws.accept()
+    cams = engine.cameras
+    stream = cams.streams.get(camera_id) if cams else None
+    if stream is None:
+        await ws.send_json({"ok": False, "error": f"camera {camera_id} not found"})
+        await ws.close()
+        return
+    loop = asyncio.get_event_loop()
+    try:
+        while True:
+            data = await ws.receive_bytes()                 # one JPEG frame
+            # run decode + YOLO off the event loop so streaming stays smooth
+            result = await loop.run_in_executor(None, stream.process_browser_frame, data)
+            await ws.send_json(result)
+    except WebSocketDisconnect:
+        pass
+    except Exception as e:
+        try:
+            await ws.send_json({"ok": False, "error": str(e)[:120]})
+        except Exception:
+            pass
+
+
 @app.post("/api/copilot")
 async def api_copilot(body: dict):
     q = (body.get("question") or "").strip()
