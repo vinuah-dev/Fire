@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>SAFEX AI · Industrial Safety Intelligence Platform</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/style.css" />
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body>
+
+<!-- ambient atmosphere layers -->
+<div class="bg-grid" aria-hidden="true"></div>
+<div class="bg-scan" aria-hidden="true"></div>
+<div class="bg-vignette" aria-hidden="true"></div>
+
+<!-- ============ BOOT / POWER-ON ============ -->
+<div id="boot">
+  <div class="boot-core">
+    <svg class="boot-reactor" viewBox="0 0 120 120" width="118" height="118">
+      <circle class="br-ring br-ring1" cx="60" cy="60" r="54" fill="none"/>
+      <circle class="br-ring br-ring2" cx="60" cy="60" r="42" fill="none"/>
+      <polygon class="br-hex" points="60,18 96,39 96,81 60,102 24,81 24,39" fill="none"/>
+      <polygon class="br-hex-in" points="60,34 82,47 82,73 60,86 38,73 38,47" fill="none"/>
+      <circle class="br-core" cx="60" cy="60" r="9"/>
+    </svg>
+    <div class="boot-title">SAFEX<span>AI</span></div>
+    <div class="boot-sub">Industrial Safety Intelligence Platform</div>
+    <div class="boot-progress"><div class="boot-bar" id="bootBar"></div></div>
+    <div class="boot-steps" id="bootSteps"></div>
+  </div>
+</div>
+
+<!-- ============ TOP COMMAND BAR ============ -->
+<header class="topbar">
+  <div class="brand">
+    <svg class="brand-hex" viewBox="0 0 100 100" width="38" height="38">
+      <polygon points="50,6 89,28 89,72 50,94 11,72 11,28" fill="none" stroke="var(--accent)" stroke-width="5"/>
+      <polygon points="50,24 73,37 73,63 50,76 27,63 27,37" fill="none" stroke="var(--accent)" stroke-width="3" opacity=".55"/>
+      <circle cx="50" cy="50" r="9" fill="var(--accent)"/>
+    </svg>
+    <div class="brand-txt">
+      <div class="brand-name">SAFEX<span>AI</span></div>
+      <div class="brand-tag" id="orgName">Industrial Safety Intelligence</div>
+    </div>
+  </div>
+
+  <div class="plant-gauge-wrap" id="plantIndex">
+    <svg class="plant-gauge" viewBox="0 0 200 116" width="200" height="116">
+      <path class="pg-track" d="M20 104 A 80 80 0 0 1 180 104" fill="none"/>
+      <path class="pg-fill" id="plantArc" d="M20 104 A 80 80 0 0 1 180 104" fill="none"/>
+      <g class="pg-ticks" id="pgTicks"></g>
+    </svg>
+    <div class="pg-readout">
+      <div class="pg-score" id="plantScore">0.0</div>
+      <div class="pg-band" id="plantBand">NOMINAL</div>
+      <div class="pg-label">PLANT HAZARD INDEX</div>
+    </div>
+  </div>
+
+  <div class="topbar-right">
+    <div class="mode-switch" id="modeSwitch">
+      <button data-mode="simulation" class="active"><span class="md-dot"></span>SIM</button>
+      <button data-mode="live" class="live"><span class="md-dot"></span>LIVE CAM</button>
+    </div>
+    <button class="btn" id="camMonitorBtn" style="padding:7px 13px">◱ Cameras</button>
+    <div class="stat-chip sys" id="sysStatus"><span class="sc-dot"></span><span>NOMINAL</span></div>
+    <div class="stat-chip conn" id="conn"><span class="sc-dot"></span><span id="connText">linking</span></div>
+    <div class="clock" id="clock">--:--:--</div>
+  </div>
+</header>
+
+<!-- ============ MAIN CONSOLE ============ -->
+<main class="grid">
+  <section class="col col-left">
+    <div class="kpis" id="kpis"></div>
+
+    <div class="card floor-card reveal">
+      <div class="card-head">
+        <h2><span class="hicon">▚</span> Plant Floor · Live Hazard Schematic</h2>
+        <div class="legend">
+          <span><i class="lg-swatch" style="background:var(--normal)"></i>Nominal</span>
+          <span><i class="lg-swatch" style="background:var(--elevated)"></i>Elevated</span>
+          <span><i class="lg-swatch" style="background:var(--high)"></i>High</span>
+          <span><i class="lg-swatch" style="background:var(--critical)"></i>Critical</span>
+          <span class="lg-route"><i></i>Evac route</span>
+          <span class="lg-worker"><i></i>Worker</span>
+        </div>
+      </div>
+      <div class="floor-wrap">
+        <div id="floor" class="floor"></div>
+        <canvas id="fxCanvas" class="fx-canvas"></canvas>
+        <div class="floor-corners"><i></i><i></i><i></i><i></i></div>
+      </div>
+      <div class="floor-foot">
+        <span class="mono" id="floorHint">◄ SELECT ZONE TO INSPECT · USE SCENARIO CONSOLE TO INJECT EVENTS ►</span>
+      </div>
+    </div>
+
+    <div class="row2">
+      <div class="card reveal">
+        <div class="card-head"><h2><span class="hicon">〜</span> Plant Hazard Trend</h2>
+          <span class="mono muted" id="trendNow">—</span></div>
+        <canvas id="trendChart" height="132"></canvas>
+      </div>
+      <div class="card reveal">
+        <div class="card-head"><h2><span class="hicon">⟡</span> Predictive Risk</h2>
+          <span class="pill pill-accent">FORECAST</span></div>
+        <div id="watchlist" class="watchlist"></div>
+      </div>
+    </div>
+  </section>
+
+  <aside class="col col-right">
+    <div class="card livecam-card reveal">
+      <div class="card-head"><h2><span class="hicon">◉</span> Live Camera Feeds</h2>
+        <button class="btn btn-ghost" id="camExpandBtn">Expand ⤢</button></div>
+      <div class="livecam-strip" id="livecamStrip"></div>
+    </div>
+
+    <div class="card console reveal">
+      <div class="card-head"><h2><span class="hicon">⎔</span> Scenario Console</h2>
+        <button class="btn btn-ghost" id="resetBtn">↺ Reset</button></div>
+      <div class="console-body">
+        <div class="field">
+          <label>Target zone</label>
+          <div class="select-wrap"><select id="scZone"></select></div>
+        </div>
+        <div class="field">
+          <label>Inject event</label>
+          <div class="event-btns" id="eventBtns">
+            <button data-kind="fire"><span>🔥</span>Fire</button>
+            <button data-kind="gas_leak"><span>☣</span>Gas leak</button>
+            <button data-kind="overheat"><span>🌡</span>Overheat</button>
+            <button data-kind="mechanical"><span>⚙</span>Mechanical</button>
+            <button data-kind="smoke"><span>💨</span>Smoke</button>
+          </div>
+        </div>
+        <div class="voice-toggle">
+          <label class="switch"><input type="checkbox" id="voiceToggle" checked><span class="slider"></span></label>
+          <span>Voice alerts</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="card copilot reveal">
+      <div class="card-head"><h2><span class="hicon">◈</span> AI Safety Copilot</h2>
+        <span class="pill pill-live" id="copilotEngine">grounded</span></div>
+      <div id="chat" class="chat"></div>
+      <div class="chat-suggest" id="chatSuggest"></div>
+      <div class="chat-input">
+        <input id="chatBox" type="text" placeholder="Ask about status, risk, evacuation…" autocomplete="off"/>
+        <button id="chatSend" aria-label="Send">➤</button>
+      </div>
+    </div>
+
+    <div class="card alerts-card reveal">
+      <div class="card-head"><h2><span class="hicon">◭</span> Smart Alerts</h2>
+        <span class="pill" id="alertCount">0</span></div>
+      <div id="alerts" class="alerts"></div>
+    </div>
+
+    <div class="card reveal">
+      <div class="card-head"><h2><span class="hicon">▤</span> Incident Timeline</h2>
+        <span class="pill" id="incCount">0 active</span></div>
+      <div id="incidents" class="incidents"></div>
+    </div>
+  </aside>
+</main>
+
+<div id="drawer" class="drawer"><div class="drawer-inner" id="drawerInner"></div></div>
+<div id="scrim" class="scrim"></div>
+
+<!-- ============ CAMERA MONITOR (full-screen surveillance grid) ============ -->
+<div id="camModal" class="cam-modal">
+  <div class="cam-modal-head">
+    <div>
+      <h2><span class="hicon">◉</span> Camera Monitor</h2>
+      <div class="sub" id="camModalSub">Multi-camera plant surveillance · YOLOv8 fire · smoke · person detection</div>
+    </div>
+    <button class="cam-close" id="camCloseBtn" aria-label="Close">✕</button>
+  </div>
+  <div class="cam-grid" id="camGrid"></div>
+</div>
+
+<script src="/js/app.js"></script>
+<script src="/js/floor.js"></script>
+<script src="/js/panels.js"></script>
+<script src="/js/cameras.js"></script>
+<script src="/js/copilot.js"></script>
+<script src="/js/controls.js"></script>
+</body>
+</html>

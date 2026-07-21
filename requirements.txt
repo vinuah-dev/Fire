@@ -1,0 +1,27 @@
+# ============================================================
+# SAFEX AI — Industrial Safety Intelligence Platform
+# ------------------------------------------------------------
+# CORE (required) — the full control room runs on these alone:
+# dashboard, hazard engine, incidents, evacuation, AI copilot,
+# AND the live camera subsystem in synthetic/demo feed mode
+# (real surveillance-style feeds + fire/smoke/person overlays,
+# Simulation and Live Camera modes, the Camera Monitor page).
+# No GPU, no cloud, no physical camera required.
+# ============================================================
+fastapi>=0.110
+uvicorn[standard]>=0.27
+jinja2>=3.1
+opencv-python>=4.9        # camera capture + frame rendering/overlays
+numpy>=1.26               # frame math for the vision pipeline
+
+# ============================================================
+# OPTIONAL — real YOLOv8 detection on live hardware cameras.
+# Install to point SAFEX at real USB / IP / RTSP cameras and run
+# detection with the bundled models (best.pt, yolov8n.pt):
+#   pip install ultralytics pyttsx3
+# With these + a camera connected, Live Camera mode uses genuine
+# YOLO fire/smoke/person detection instead of synthetic feeds —
+# no code changes, the pipeline is identical.
+# ============================================================
+# ultralytics>=8.1         # YOLOv8 (pulls in torch)
+# pyttsx3>=2.90            # offline voice alerts (browser TTS works without it)
