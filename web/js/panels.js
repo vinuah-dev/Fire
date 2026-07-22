@@ -73,7 +73,8 @@
         backgroundColor:(c)=>{const{ctx,chartArea}=c.chart;if(!chartArea)return'rgba(55,236,219,.1)';
           const g=ctx.createLinearGradient(0,chartArea.top,0,chartArea.bottom);
           g.addColorStop(0,'rgba(55,236,219,.3)');g.addColorStop(1,'rgba(55,236,219,0)');return g;}}]},
-      options:{responsive:true,maintainAspectRatio:false,animation:false,
+      options:{responsive:true,maintainAspectRatio:false,animation:false,resizeDelay:120,
+        layout:{padding:0},
         plugins:{legend:{display:false},tooltip:{enabled:false}},
         scales:{y:{min:0,max:100,grid:{color:'rgba(126,164,224,.07)'},
           ticks:{color:'#5b6c92',font:{size:9,family:'JetBrains Mono'},stepSize:25}},x:{display:false}}}});

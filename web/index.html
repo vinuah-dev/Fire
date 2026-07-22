@@ -104,7 +104,7 @@
       <div class="card reveal">
         <div class="card-head"><h2><span class="hicon">〜</span> Plant Hazard Trend</h2>
           <span class="mono muted" id="trendNow">—</span></div>
-        <canvas id="trendChart" height="132"></canvas>
+        <div class="chart-wrap"><canvas id="trendChart"></canvas></div>
       </div>
       <div class="card reveal">
         <div class="card-head"><h2><span class="hicon">⟡</span> Predictive Risk</h2>
@@ -121,7 +121,37 @@
       <div class="livecam-strip" id="livecamStrip"></div>
     </div>
 
-    <div class="card console reveal">
+    <div class="card alerts-card reveal">
+      <div class="card-head"><h2><span class="hicon">◭</span> Smart Alerts</h2>
+        <div class="head-tools">
+          <div class="voice-toggle">
+            <label class="switch"><input type="checkbox" id="voiceToggle" checked><span class="slider"></span></label>
+            <span>Voice</span>
+          </div>
+          <span class="pill" id="alertCount">0</span>
+        </div></div>
+      <div id="alerts" class="alerts"></div>
+    </div>
+
+    <div class="card copilot reveal">
+      <div class="card-head"><h2><span class="hicon">◈</span> AI Safety Copilot</h2>
+        <span class="pill pill-live" id="copilotEngine">grounded</span></div>
+      <div id="chat" class="chat"></div>
+      <div class="chat-suggest" id="chatSuggest"></div>
+      <div class="chat-input">
+        <input id="chatBox" type="text" placeholder="Ask about status, risk, evacuation…" autocomplete="off"/>
+        <button id="chatSend" aria-label="Send">➤</button>
+      </div>
+    </div>
+
+    <div class="card reveal">
+      <div class="card-head"><h2><span class="hicon">▤</span> Incident Timeline</h2>
+        <span class="pill" id="incCount">0 active</span></div>
+      <div id="incidents" class="incidents"></div>
+    </div>
+
+    <!-- drill controls: simulation mode only (hidden in Live Camera mode) -->
+    <div class="card console reveal" id="consoleCard">
       <div class="card-head"><h2><span class="hicon">⎔</span> Scenario Console</h2>
         <button class="btn btn-ghost" id="resetBtn">↺ Reset</button></div>
       <div class="console-body">
@@ -139,34 +169,7 @@
             <button data-kind="smoke"><span>💨</span>Smoke</button>
           </div>
         </div>
-        <div class="voice-toggle">
-          <label class="switch"><input type="checkbox" id="voiceToggle" checked><span class="slider"></span></label>
-          <span>Voice alerts</span>
-        </div>
       </div>
-    </div>
-
-    <div class="card copilot reveal">
-      <div class="card-head"><h2><span class="hicon">◈</span> AI Safety Copilot</h2>
-        <span class="pill pill-live" id="copilotEngine">grounded</span></div>
-      <div id="chat" class="chat"></div>
-      <div class="chat-suggest" id="chatSuggest"></div>
-      <div class="chat-input">
-        <input id="chatBox" type="text" placeholder="Ask about status, risk, evacuation…" autocomplete="off"/>
-        <button id="chatSend" aria-label="Send">➤</button>
-      </div>
-    </div>
-
-    <div class="card alerts-card reveal">
-      <div class="card-head"><h2><span class="hicon">◭</span> Smart Alerts</h2>
-        <span class="pill" id="alertCount">0</span></div>
-      <div id="alerts" class="alerts"></div>
-    </div>
-
-    <div class="card reveal">
-      <div class="card-head"><h2><span class="hicon">▤</span> Incident Timeline</h2>
-        <span class="pill" id="incCount">0 active</span></div>
-      <div id="incidents" class="incidents"></div>
     </div>
   </aside>
 </main>

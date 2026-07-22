@@ -36,15 +36,19 @@
     } else SAFEX.toast(r.error||'Mode switch failed','⚠');
   }));
 
-  // reflect mode: disable scenario injection in live mode (cameras drive hazards)
+  // reflect mode: the scenario console is a DRILL tool — it only exists in
+  // simulation mode. In live mode real cameras drive the plant, so injecting
+  // fake events would be meaningless (and misleading in a real control room).
   SAFEX.on(s=>{
     const live=(s.meta.mode==='live');
+    const card=document.getElementById('consoleCard');
+    if(card) card.classList.toggle('mode-hidden', live);
     eventBtns.querySelectorAll('button').forEach(btn=>btn.disabled=live);
     let note=document.getElementById('modeNote');
     if(!note){ note=document.createElement('div'); note.id='modeNote'; note.className='console-note';
       document.querySelector('.console-body').appendChild(note); }
     note.innerHTML = live
-      ? '◉ <b style="color:var(--data)">LIVE CAMERA MODE</b> — hazards are driven by real camera detections. Point a camera at a flame/person to see zones react. Injection is disabled.'
-      : '⎔ <b style="color:var(--accent)">SIMULATION MODE</b> — inject events above to drive a full incident. Switch to Live Cam to use real detections.';
+      ? '◉ <b style="color:var(--data)">LIVE CAMERA MODE</b> — hazards are driven by real camera detections.'
+      : '⎔ <b style="color:var(--accent)">SIMULATION MODE</b> — inject events above to drive a full incident. Switch to ◉ LIVE CAM to use real camera detections.';
   });
 })();
