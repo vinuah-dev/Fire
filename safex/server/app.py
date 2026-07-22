@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 from pathlib import Path
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
@@ -53,11 +54,36 @@ if (WEB_DIR / "assets").exists():
     app.mount("/assets", StaticFiles(directory=WEB_DIR / "assets"), name="assets")
 
 
+def _asset_version() -> str:
+    """Short hash of the CSS/JS bundle. Appended to asset URLs so a browser (or
+    Render's CDN) can never serve a stale stylesheet after a deploy — the URL
+    itself changes whenever the files change."""
+    import hashlib
+    h = hashlib.md5()
+    for sub in ("css", "js"):
+        d = WEB_DIR / sub
+        if not d.exists():
+            continue
+        for f in sorted(d.glob("*")):
+            try:
+                h.update(f.read_bytes())
+            except Exception:
+                pass
+    return h.hexdigest()[:10]
+
+
 @app.get("/", response_class=HTMLResponse)
 async def index():
     idx = WEB_DIR / "index.html"
     if idx.exists():
-        return HTMLResponse(idx.read_text(encoding="utf-8"))
+        html = idx.read_text(encoding="utf-8")
+        v = _asset_version()
+        html = html.replace('href="/css/style.css"', f'href="/css/style.css?v={v}"')
+        html = re.sub(r'src="(/js/[a-zA-Z0-9_\-]+\.js)"', rf'src="\1?v={v}"', html)
+        return HTMLResponse(html, headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate",
+            "Pragma": "no-cache",
+        })
     return HTMLResponse("<h1>SAFEX AI</h1><p>web/index.html not found.</p>")
 
 
