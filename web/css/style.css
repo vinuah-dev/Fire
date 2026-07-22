@@ -175,9 +175,9 @@ select,input{font-family:var(--body)}
 .lg-swatch{width:10px;height:10px;border-radius:3px;box-shadow:0 0 7px currentColor}
 .legend .lg-route i{width:15px;height:0;border-top:2px dashed var(--accent)}
 .legend .lg-worker i{width:8px;height:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 7px var(--accent)}
-.floor-wrap{position:relative;flex:0 0 auto;border-radius:12px;overflow:hidden;
+.floor-wrap{position:relative;flex:0 0 auto;height:min(52vh,460px);border-radius:12px;overflow:hidden;
   background:radial-gradient(120% 120% at 50% 0%,rgba(10,17,32,.5),rgba(4,6,12,.7));border:1px solid rgba(126,164,224,.1)}
-.floor{position:relative;z-index:2;display:grid;grid-template-columns:repeat(5,1fr);gap:9px;padding:12px;height:auto;aspect-ratio:5/3.35}
+.floor{position:relative;z-index:2;display:grid;grid-template-columns:repeat(5,1fr);grid-template-rows:repeat(4,1fr);gap:9px;padding:12px;height:100%;width:100%}
 .fx-canvas{position:absolute;inset:0;width:100%;height:100%;z-index:3;pointer-events:none}
 .floor-corners i{position:absolute;width:14px;height:14px;border:2px solid rgba(55,236,219,.4);z-index:4}
 .floor-corners i:nth-child(1){top:8px;left:8px;border-right:0;border-bottom:0}
