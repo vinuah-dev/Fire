@@ -6,16 +6,25 @@
         resetBtn=document.getElementById('resetBtn');
   const ICO={fire:'🔥',gas_leak:'☣',overheat:'🌡',mechanical:'⚙',smoke:'💨'};
 
+  /* rooms grouped by floor — the plant is a three-storey building */
   fetch('/api/layout').then(r=>r.json()).then(d=>{
-    const zones=d.zones.filter(z=>!z.is_exit);
-    zoneSel.innerHTML=zones.map(z=>`<option value="${z.id}">${z.name}${z.critical?' ★':''}</option>`).join('');
-    const demo=zones.find(z=>z.id==='Z18')||zones.find(z=>z.id==='Z7'); if(demo) zoneSel.value=demo.id;
+    const floors=d.floors||[], zones=d.zones.filter(z=>!z.is_exit);
+    zoneSel.innerHTML = floors.map(f=>{
+      const opts = zones.filter(z=>z.floor===f.id).map(z=>
+        `<option value="${z.id}">${z.name}${z.critical?' ★':''}</option>`).join('');
+      return opts ? `<optgroup label="${f.name} — ${f.subtitle}">${opts}</optgroup>` : '';
+    }).join('');
+    const demo=zones.find(z=>z.id==='A6')||zones.find(z=>z.id==='Z7'); if(demo) zoneSel.value=demo.id;
   }).catch(()=>{ zoneSel.innerHTML='<option>Z1</option>'; });
 
   eventBtns.querySelectorAll('button').forEach(b=>b.addEventListener('click',async ()=>{
     const kind=b.dataset.kind, zone=zoneSel.value, name=zoneSel.options[zoneSel.selectedIndex].text.replace(' ★','');
     const r=await SAFEX.post('/api/scenario',{zone,kind,intensity:1.0});
-    if(r.ok) SAFEX.toast(`${ICO[kind]} ${r.label} injected · ${name}`,ICO[kind]);
+    if(r.ok){
+      SAFEX.toast(`${ICO[kind]} ${r.label} injected · ${name}`,ICO[kind]);
+      // show the operator where it happened, even if it's on another level
+      if(window.SAFEX_FLOOR) window.SAFEX_FLOOR.show(zone);
+    }
     else SAFEX.toast(r.error||'Could not inject event','⚠');
   }));
 

@@ -67,6 +67,7 @@
       <button data-mode="live" class="live"><span class="md-dot"></span>LIVE CAM</button>
     </div>
     <button class="btn" id="camMonitorBtn" style="padding:7px 13px">◱ Cameras</button>
+    <button class="btn" id="siteEditorBtn" style="padding:7px 13px" title="Add floors, draw rooms, place fire-safety assets">⌂ Site</button>
     <div class="stat-chip sys" id="sysStatus"><span class="sc-dot"></span><span>NOMINAL</span></div>
     <div class="stat-chip conn" id="conn"><span class="sc-dot"></span><span id="connText">linking</span></div>
     <div class="clock" id="clock">--:--:--</div>
@@ -80,7 +81,7 @@
 
     <div class="card floor-card reveal">
       <div class="card-head">
-        <h2><span class="hicon">▚</span> Plant Floor · Live Hazard Schematic</h2>
+        <h2><span class="hicon">▚</span> <span id="floorTitle">Ground Floor</span> · Live Hazard Schematic</h2>
         <div class="legend">
           <span><i class="lg-swatch" style="background:var(--normal)"></i>Nominal</span>
           <span><i class="lg-swatch" style="background:var(--elevated)"></i>Elevated</span>
@@ -90,13 +91,21 @@
           <span class="lg-worker"><i></i>Worker</span>
         </div>
       </div>
+
+      <!-- floor selector: one tab per level, each showing that level's worst
+           hazard and headcount so a fire upstairs is never invisible -->
+      <div class="floor-tabs" id="floorTabs"></div>
+
       <div class="floor-wrap">
-        <div id="floor" class="floor"></div>
+        <div id="floor" class="floor-stack"></div>
         <canvas id="fxCanvas" class="fx-canvas"></canvas>
         <div class="floor-corners"><i></i><i></i><i></i><i></i></div>
       </div>
       <div class="floor-foot">
         <span class="mono" id="floorHint">◄ SELECT ZONE TO INSPECT · USE SCENARIO CONSOLE TO INJECT EVENTS ►</span>
+        <label class="follow-toggle" title="Jump to whichever level is in trouble">
+          <input type="checkbox" id="followHazard" checked><span>AUTO-FOLLOW HAZARD</span>
+        </label>
       </div>
     </div>
 
@@ -119,6 +128,30 @@
       <div class="card-head"><h2><span class="hicon">◉</span> Live Camera Feeds</h2>
         <button class="btn btn-ghost" id="camExpandBtn">Expand ⤢</button></div>
       <div class="livecam-strip" id="livecamStrip"></div>
+    </div>
+
+    <div class="card compliance-card reveal">
+      <div class="card-head"><h2><span class="hicon">⛨</span> Fire Safety Compliance</h2>
+        <div class="head-tools">
+          <button class="btn btn-ghost" id="compReportBtn" title="Open the periodic compliance report">▤ Report</button>
+          <span class="pill" id="compBand">—</span>
+        </div></div>
+      <div class="comp-head">
+        <div class="comp-score"><span id="compScore">100</span><i>/100</i></div>
+        <div class="comp-floors" id="compFloors"></div>
+      </div>
+      <div id="compViolations" class="comp-violations"></div>
+
+      <!-- automated actions: shown before they happen, never after -->
+      <div class="act-block">
+        <div class="act-head">
+          <span>Automated actions</span>
+          <label class="act-arm" title="Automation is off until it is armed">
+            <input type="checkbox" id="actArm"><span>ARMED</span></label>
+        </div>
+        <div id="actList" class="act-list"></div>
+        <div class="act-boundary" id="actBoundary"></div>
+      </div>
     </div>
 
     <div class="card alerts-card reveal">
@@ -189,6 +222,7 @@
       <button class="cam-close" id="camCloseBtn" aria-label="Close">✕</button>
     </div>
   </div>
+  <div class="cam-filters" id="camFilters"></div>
   <div class="cam-grid" id="camGrid"></div>
 </div>
 
@@ -222,6 +256,68 @@
   </div>
 </div>
 
+<!-- ============ CAMERA -> PLAN CALIBRATION ============ -->
+<div id="calModal" class="cam-modal cal-modal">
+  <div class="cam-modal-head">
+    <div>
+      <h2><span class="hicon">⊹</span> Calibrate camera to plan · <span id="calTitle"></span></h2>
+      <div class="sub">Click four spots you can identify in both views. After this the
+        platform knows where in the building what it sees actually is — and can
+        measure a corridor in metres instead of percentages.</div>
+    </div>
+    <button class="cam-close" id="calClose" aria-label="Close">✕</button>
+  </div>
+  <div class="cal-body">
+    <div class="cal-side">
+      <div class="cal-label">Camera view</div>
+      <div id="calShot" class="cal-shot"></div>
+    </div>
+    <div class="cal-side">
+      <div class="cal-label">Floor plan</div>
+      <div id="calPlan" class="cal-plan"></div>
+    </div>
+    <div class="cal-panel">
+      <div id="calStatus" class="cal-status"></div>
+      <div id="calPairs" class="cal-pairs"></div>
+      <div class="cal-actions">
+        <button class="btn" id="calUndo">↶ Undo</button>
+        <button class="btn" id="calClear">Clear</button>
+      </div>
+      <button class="btn" id="calSave" disabled>Save calibration</button>
+      <div class="ed-hint">Anything flat and identifiable works: corridor corners,
+        a doorway, floor tiles. Points far apart give a better fit than points
+        bunched together.</div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ SITE EDITOR (floors, rooms, fire-safety assets) ============ -->
+<div id="siteEditor" class="cam-modal ed-modal">
+  <div class="cam-modal-head">
+    <div>
+      <h2><span class="hicon">⌂</span> Site Editor · <span id="edTitle">Site</span></h2>
+      <div class="sub">Draw the building — floors, rooms, stair cores and fire-safety assets.
+        Every change is live within a moment; no restart.</div>
+    </div>
+    <button class="cam-close" id="edClose" aria-label="Close">✕</button>
+  </div>
+  <div class="ed-body">
+    <aside class="ed-left">
+      <div class="ed-side-title">Floors</div>
+      <div id="edFloors" class="ed-floors"></div>
+      <div id="edProblems" class="ed-problems"></div>
+    </aside>
+    <section class="ed-center">
+      <div id="edTools" class="ed-tools"></div>
+      <div class="ed-stage-wrap"><div id="edStage" class="ed-stage"></div></div>
+      <div class="ed-legend">Drag a room to move it · drag its corner to resize ·
+        pick a tool and drag on the plan to add · Delete removes the selection</div>
+    </section>
+    <aside class="ed-right" id="edProps"></aside>
+  </div>
+  <input type="file" id="edPlanFile" accept="image/png,image/jpeg,image/webp" style="display:none">
+</div>
+
 <script src="/js/app.js"></script>
 <script src="/js/floor.js"></script>
 <script src="/js/panels.js"></script>
@@ -229,5 +325,7 @@
 <script src="/js/webcam.js"></script>
 <script src="/js/copilot.js"></script>
 <script src="/js/controls.js"></script>
+<script src="/js/editor.js"></script>
+<script src="/js/calibrate.js"></script>
 </body>
 </html>

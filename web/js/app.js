@@ -94,7 +94,22 @@ const SAFEX = (() => {
 
   /* ---- number tween ---- */
   const _tweens = new WeakMap();
+  /* Is the browser actually running animation frames? A hidden or
+     non-compositing tab suspends them, and every counter on the dashboard is
+     animated — so without this check the numbers silently freeze at whatever
+     they were when the operator switched away, which is worse than not
+     animating at all. Re-probed continuously, so it recovers on return. */
+  let _rafAlive = false;
+  const _probeRaf = () => { _rafAlive = false; requestAnimationFrame(() => { _rafAlive = true; }); };
+  _probeRaf();
+  setInterval(_probeRaf, 2000);
+
   function tween(el, to, decimals=1){
+    if(!_rafAlive){                       // no frames: just tell the truth now
+      _tweens.set(el, to);
+      el.textContent = to.toFixed(decimals);
+      return;
+    }
     const from = _tweens.get(el) ?? to; _tweens.set(el, to);
     const start = performance.now(), dur = 500;
     function step(now){
@@ -104,6 +119,7 @@ const SAFEX = (() => {
     }
     requestAnimationFrame(step);
   }
+
 
   function mode(){ return state?.meta?.mode || 'simulation'; }
 

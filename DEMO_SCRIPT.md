@@ -1,127 +1,173 @@
-# 🎬 SAFEX AI — Demo Script
+# 🎬 SAFEX AI — demo script
 
-A tight, high-impact walkthrough for judges. **Total time: ~3 minutes.**
-Every step is a single click — no typing except the Copilot question.
+A six-minute walkthrough for judges. Every step is one click except adding the
+camera. Keep this open on a second screen or printed.
 
-> **Before you start:** `python run.py` → the dashboard opens at
-> http://127.0.0.1:8000. Give it ~2 seconds to boot into the green state.
-> Make sure your volume is on (voice alerts land well with judges).
-
----
-
-## Act 1 — "This is a plant running normally" (20s)
-
-- Point at the **floor map**: 16 operational zones + 4 muster points, all green.
-- Point at the **Plant Hazard Index** (top centre): low, band **NORMAL**.
-- Point at the **KPI strip**: Safety Index ~90, 0 incidents, 0 people at risk.
-- One line: *"This is a live digital twin of a plant. Every zone is being scored
-  in real time from an IoT sensor mesh — and optionally live cameras."*
-
-## Act 2 — "Something goes wrong" (45s)
-
-- In the **Scenario Console** (top right), the zone is pre-set to **Canteen**
-  (20 workers on shift, fire-prone). Click **🔥 Fire**.
-- Narrate what happens *without touching anything*:
-  - The zone **heats up and starts pulsing red** on the map.
-  - The **Plant Hazard Index climbs**; the band steps up to **HIGH / CRITICAL**.
-  - An **incident opens** in the Incident Log with a live timeline.
-  - **Evacuation routes animate** out of occupied zones — note they **bend around
-    the fire** toward safe exits.
-  - A **Smart Alert** appears *and is spoken aloud*.
-  - The **Predictive Watchlist** flags neighbouring zones **before** they cross
-    the alarm line — *"it's telling us where this is going, not just where it is."*
-
-## Act 3 — "The AI tells us what to do" (30s)
-
-- Click a suggestion chip or type into the **AI Safety Copilot**:
-  > *"What should I do now?"*
-- It responds in **priority order**, grounded in the live state (evacuate the
-  right zone, pre-position response, inspect the predicted-to-escalate zone).
-- Optional: ask *"Which zone is most dangerous?"* and *"Show the evacuation plan."*
-- One line: *"This is grounded in real plant state — it can't make up numbers."*
-
-## Act 4 — "We respond, and it documents itself" (35s)
-
-- In the Incident Log, click **Deploy response**.
-  - Suppression begins, the zone's score **falls**, routes clear, and the
-    incident **auto-resolves**.
-  - **MTTR** (Avg Response) updates in the KPI strip.
-- Click **Report** on the incident → a **filing-ready incident report** opens in
-  a new tab: root cause, full timeline, corrective actions.
-- One line: *"The paper trail a plant is legally required to keep — generated in
-  seconds, not hours."*
-
-## Act 5 — Close (10s)
-
-- Click **Reset plant** → back to green.
-- One line: *"Runs on a laptop, no cloud, no hardware — but the same engine takes
-  live camera and sensor feeds in production. Local, real-time, explainable."*
+> **Before they arrive**
+> ```bash
+> python run.py --host 0.0.0.0
+> ```
+> Dashboard at http://127.0.0.1:8000 — from a phone or another laptop on the
+> same network, `http://<your-laptop-ip>:8000`. Give it ~3 seconds to boot
+> green. **Volume on** — the spoken alerts land well.
+>
+> On a venue network `--host 0.0.0.0` puts the dashboard on that whole network.
+> Fine for a demo; use plain `python run.py` anywhere it matters.
 
 ---
 
-## Backup / extra beats (if judges want more)
+## Before you start: the phone
 
-- **Multi-hazard:** trigger **Gas leak** in *Chemical Warehouse* and **Overheat**
-  in *Boiler Room* at once → watch the plant index integrate multiple incidents
-  and the Copilot prioritise between them.
-- **Blocked egress:** trigger **Fire** in a corridor zone (*Central Corridor*)
-  to force a route to re-plan / flag a blocked exit.
-- **Click any zone** → the detail drawer shows live sensor bars, the score
-  composition breakdown, hazard drivers and that zone's evacuation route.
-- **Predictive lead time:** trigger an event and immediately read the watchlist —
-  it shows the ETA (in seconds) to the alarm threshold.
+1. **IP Webcam** (Play Store) installed and tested — this is what turns a phone
+   into a real CCTV feed. Note the `http://<phone-ip>:8080/video` URL it shows.
+2. A **10-15 second fire video** in the gallery, close-up, clear flame.
+3. A **fire extinguisher** photo and a **green EXIT sign** photo, full screen.
+4. A **cardboard box or stack of books** to physically block the "corridor".
 
-## If asked "is the AI real?"
+**Use your own phone hotspot**, not the venue WiFi — most venue networks isolate
+clients from each other and the laptop will never reach the phone. Test this the
+night before.
 
-- The **Copilot** is a grounded reasoning engine over live plant state (works
-  fully offline). It optionally upgrades to **LLaMA-3.3 via Groq** with an API
-  key — the grounded engine stays as the safety net so it never fails live.
-- The **computer vision** is real YOLOv8 (bundled `best.pt` fire model +
-  `yolov8n.pt` people model); run `python run.py --camera` with a webcam to show
-  it driving the same dashboard.
-
-## Talking points (judging criteria)
-
-- **Innovation:** sensor + vision fusion into one explainable score; predictive
-  watchlist; grounded safety copilot.
-- **Technical excellence:** hazard-aware A\* routing, real-time WebSocket engine,
-  clean modular package, preserved + integrated original CV.
-- **Business impact:** faster response (MTTR), auto-generated compliance reports,
-  fewer missed hazards via prediction.
-- **UX:** one-command run, control-room dashboard, voice alerts, zero training
-  needed to read it.
-- **Scalability:** zones/sensors/weights are all config; the engine is stateless
-  per-tick and horizontally shardable by plant area.
-- **Demo quality:** works with zero hardware, every beat is one click.
+> The phone's *browser* camera ("📷 Use My Webcam") will **not** work over
+> `http://` on a phone — Chrome only grants camera access on `https` or
+> `localhost`. That is a browser rule, not a bug here. IP Webcam avoids it
+> entirely because the laptop pulls from the phone.
 
 ---
 
-## Act 4 — "Now with real cameras" — Live Camera mode (45s)
+## Act 1 — "This is a hospital, and it is quiet" (30s)
 
-This is the computer-vision showcase. It proves the same plant intelligence runs
-off live detections, not just simulated sensors.
+Dashboard, full screen. Point at the **G / L1 / L2** tabs.
 
-1. In the top bar, flip the toggle from **⎔ SIM** to **◉ LIVE CAM**.
-   - The Copilot line and scenario console update: *detections now drive the plant.*
-2. Click **◱ Cameras** (top bar) to open the **Camera Monitor** — a grid of live
-   feeds, each mapped to a plant zone, with **Fire / People / Smoke / FPS** and a
-   **LIVE / DEMO** badge. *"Three cameras, each watching a different zone —
-   Reactor Hall, Chemical Warehouse, Boiler Room."*
-3. On **CAM-02 (Chemical Warehouse)** click **⚡ Fire**.
-   > On real hardware you'd simply hold a flame up to the camera — the bundled
-   > YOLOv8 model fires here instead so it's repeatable on stage.
-4. Close the monitor and narrate the **same** cascade, now camera-driven:
-   - Chemical Warehouse **turns red** on the heatmap; neighbours pick up smoke.
-   - An **incident opens**; **evacuation routes animate**; **occupancy drains** as
-     workers leave — all from a *camera detection*.
-5. Ask the Copilot: **"Camera detections?"**
-   - It answers with the live fleet and: *"Fire detected in Chemical Warehouse.
-     N workers remain, 1 safe exit route — recommend immediate evacuation."*
-6. Flip back to **⎔ SIM** — simulation is untouched and fully intact.
+> "Three floors. 42 rooms — Emergency and Radiology on the ground, ICU and
+> theatres on Level 1, wards above. Two stair cores, three assembly points.
+> Each tab carries that floor's worst score, so a fire upstairs is never
+> invisible while you are looking at another floor."
 
-**The one-liner:** *"Sensors or cameras, simulation or live — it's the same
-control room, the same intelligence, one toggle."*
+Compliance card, top right: **100, COMPLIANT.**
 
-> **Pointing at a real camera during the demo:** `POST /api/cameras/config` with a
-> USB index, IP/RTSP URL or video-file path (see README). No restart, no code
-> change — the feed and detections just become real.
+---
+
+## Act 2 — a real camera, a real flame (90s) ⭐
+
+**◱ Cameras → ＋ Add camera / room**
+
+- Name: `Ward Corridor Cam`
+- Room: **Ward Corridor**
+- Source: `http://<phone-ip>:8080/video`
+
+> "This is not a simulation. That is my phone, on the network, as a CCTV feed."
+
+Wait for the tile to read **LIVE** with real FPS. Now play the fire video in
+front of the phone.
+
+> "YOLOv8 calls flame on the **first frame** it appears in."
+
+Switch back to the dashboard the moment it trips — **the view jumps to that
+floor by itself.**
+
+> "Room CRITICAL. Incident opened. Alert spoken. And the evacuation route has
+> already been re-planned — out of the ward, along the corridor, down Stair A,
+> out at the assembly point. That took six tenths of a second."
+
+**If the network fails:** use the laptop's own webcam (source `0`), or the
+**⚡ Fire** button on any camera tile. Say "on a demo feed" — never imply it is
+live when it is not.
+
+---
+
+## Act 3 — the part detectors cannot do (90s) ⭐ *this is the problem statement*
+
+Put the **box in front of the phone** (or press **⛔** on the tile).
+
+> "Now I block that corridor. And notice what catches it — not just objects the
+> model can name. Every corridor camera **learns what its corridor looks like
+> empty**, so a carton, a linen trolley, debris brought down by the fire —
+> things no classifier has a class for — are still caught.
+>
+> And nothing is a violation until it **stays**. A nurse walking through is
+> traffic. A trolley left for two minutes is a finding."
+
+Now **🚪** and **🧯** on the tile.
+
+> "Fire door held open. That does not re-route anybody — the corridor is still
+> walkable — what it does is breach the compartment, so smoke crosses into the
+> neighbouring rooms, and the model shows that happening.
+>
+> And the extinguisher is not in its bracket."
+
+Point at the compliance card: **100 → 79.3**, three findings, each with the
+room, how long it has been like that, and what to do about it.
+
+---
+
+## Act 4 — automation, and the line it will not cross (60s) ⭐ *they will ask*
+
+Tick **ARMED**. Run **Release SAFEX door hold-opens**.
+
+> "SAFEX released its own door magnets. They are power-to-hold — if this
+> platform dies, the door closes. Every action here fails safe."
+
+Now the important bit:
+
+> "But ask it to trigger the hospital's fire alarm panel and it **refuses**."
+
+(Show it, or read the refusal.)
+
+> "The panel, the detectors and the sprinklers are certified life-safety
+> equipment. A monitoring system that could inhibit or spoof them would make the
+> building less safe than having no monitoring at all. So we never write to
+> them. That is not a limitation we ran into — it is the design, and every
+> refusal is logged."
+
+---
+
+## Act 5 — the report an administrator actually gets (50s)
+
+**▤ Report**.
+
+> "This covers a **week**, not this moment — findings that were raised and
+> cleared three days ago are still in it, with how long they lasted.
+>
+> And it states what it does **not** cover: rooms with no camera, doors never
+> calibrated. Those are not compliant or non-compliant, they are unobserved,
+> and hiding them would overstate how much of this building is watched."
+
+Point at the green banner.
+
+> "It also verifies itself. Every audit record carries the hash of the one
+> before it. Edit an old record and the chain breaks — and the report says
+> exactly where."
+
+---
+
+## Close (20s)
+
+> "All ten technical requirements are implemented and measured. And we document
+> what it cannot do as carefully as what it can — no metres without
+> calibration, no naming unidentified debris, tamper-**evident** logging rather
+> than tamper-proof. In fire safety that honesty is the product."
+
+---
+
+## Questions they will ask
+
+| Question | Answer |
+|---|---|
+| False alarm rate? | Measured. A face plus webcam noise used to read as smoke on **6 of 6** frames; it is now **0 of 10**. Skin and person vetoes, plus smoke must persist 3 frames in 2.5 s — while flame is still called on the first frame. |
+| Will you integrate with the fire panel? | No, deliberately. It is certified life-safety equipment. We run alongside it, never write to it. |
+| Where is your extinguisher model? | There isn't one — COCO has no such class. The operator captures it once in place and we compare against that. It works in any building with no training, and it cannot invent an extinguisher that was never there. |
+| How do you get metres? | You don't, without calibration — and we say so. Four clicks map the camera to the plan; enter the floor's real width and a corridor becomes "5.0 m of 8.4 m clear". |
+| Will it run on old cameras? | 480p is plenty. 24.5 FPS on a laptop CPU with detection alongside. No GPU, no cloud, no database. |
+| Is the log secure? | Tamper-**evident**, not tamper-proof. Publish the chain head outside the system and it becomes checkable against a copy the operator cannot rewrite. Claiming more would be worse than useless in an audit. |
+
+---
+
+## If something breaks
+
+| Symptom | Do this |
+|---|---|
+| Phone camera won't connect | Switch to laptop webcam (source `0`), or use the **⚡ Fire** demo button and say so |
+| Tile shows OFFLINE | The tile prints the reason — read it out; it is honest behaviour, not a crash |
+| Everything is wedged | `Ctrl+C`, `python run.py --host 0.0.0.0`, back up in ~15 seconds; state rebuilds itself |
+| Laptop dies | Play the recorded video — keep it **downloaded**, not streaming |

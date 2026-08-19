@@ -82,16 +82,78 @@ class CameraWorker:
 
 
 # ---------------------------------------------------------------------------
-# Per-frame Detector — used by the new CameraStream (which owns the capture).
-# Faithfully reproduces the ORIGINAL project's three detection methods so a
-# real camera behaves exactly like the initial submission:
-#   • fire   : best.pt YOLO      (conf>0.25, label in {fire, flame, smoke})
-#   • smoke  : classical OpenCV  (grayscale→blur→absdiff→threshold, pixel count)
-#   • people : yolov8n.pt YOLO   (size / area / aspect / center filters)
+# Per-frame Detector — used by CameraStream (which owns the capture).
+#
+# Keeps the project's three detection methods, tuned for LATENCY so a flame is
+# called on the first frame it appears in:
+#   • fire   : best.pt YOLO at a reduced input size (fast, flame recall is not
+#              sensitive to resolution — a fire is a big, bright blob)
+#   • smoke  : best.pt's own smoke class, plus a classical grey-drift check
+#              that now requires the region to be grey, smooth AND moving, so
+#              an ordinary textured room no longer reads as smoke
+#   • people : yolov8n.pt YOLO, run every other pass and cached in between —
+#              headcount does not need to update 20 times a second, flame does
 # Returns overlay boxes + an aggregate summary the engine can consume.
-# Only instantiated on real hardware (ultralytics present).
 # ---------------------------------------------------------------------------
+import time as _time
+from collections import deque as _deque
+
 import cv2 as _cv2
+import numpy as _np
+
+from ..settings import (FIRE_CONF_TRIGGER, PERSON_OVERLAP_VETO,
+                        SKIN_MAX_IN_BOX, SMOKE_CONF_TRIGGER,
+                        SMOKE_PERSIST_HITS, SMOKE_PERSIST_WINDOW,
+                        YOLO_IMGSZ_FIRE, YOLO_IMGSZ_PEOPLE)
+
+
+class DetectContext:
+    """Per-camera scratch state.
+
+    The Detector itself is a shared singleton (loading the models twice would
+    double the memory and the warm-up), so anything that is *about one camera*
+    — its previous frame, its cached headcount, its smoke persistence history —
+    has to live here. Sharing this state between cameras would mean camera B
+    inheriting camera A's motion history and person boxes.
+    """
+
+    def __init__(self):
+        self.prev_gray = None
+        self.people: list = []
+        self.smoke_hits = _deque(maxlen=32)      # timestamps of accepted smoke
+
+
+def _skin_fraction(ycrcb, box) -> float:
+    """Fraction of skin-tone pixels inside a box.
+
+    Standard YCrCb skin gate. A face, a hand or a bare arm scores high; smoke —
+    which is grey and colourless by definition — scores near zero.
+    """
+    x, y, w, h = int(box["x"]), int(box["y"]), int(box["w"]), int(box["h"])
+    H, W = ycrcb.shape[:2]
+    x0, y0 = max(0, x), max(0, y)
+    x1, y1 = min(W, x + w), min(H, y + h)
+    if x1 <= x0 or y1 <= y0:
+        return 0.0
+    patch = ycrcb[y0:y1, x0:x1]
+    cr, cb = patch[:, :, 1], patch[:, :, 2]
+    skin = (cr > 133) & (cr < 173) & (cb > 77) & (cb < 127)
+    return float(skin.mean())
+
+
+def _overlap_with_people(box, people) -> float:
+    """How much of `box` sits inside any detected person (0-1)."""
+    bx0, by0 = box["x"], box["y"]
+    bx1, by1 = bx0 + box["w"], by0 + box["h"]
+    area = max(1.0, float(box["w"] * box["h"]))
+    best = 0.0
+    for p in people:
+        px0, py0 = p["x"], p["y"]
+        px1, py1 = px0 + p["w"], py0 + p["h"]
+        iw = max(0, min(bx1, px1) - max(bx0, px0))
+        ih = max(0, min(by1, py1) - max(by0, py0))
+        best = max(best, (iw * ih) / area)
+    return best
 
 
 class Detector:
@@ -111,15 +173,30 @@ class Detector:
                 m.model.fuse = _no_fuse(m.model)
             except Exception:
                 pass
+        self._fallback_ctx = DetectContext()     # used if a caller passes none
+        self.warm = False
 
-    # --- original fire logic (best.pt) ---
+    def warmup(self):
+        """Run one inference on a blank frame so the first REAL frame doesn't
+        pay the lazy-initialisation cost (which can be several seconds)."""
+        if self.warm:
+            return
+        blank = _np.zeros((360, 480, 3), _np.uint8)
+        try:
+            self.fire_model.predict(blank, imgsz=YOLO_IMGSZ_FIRE, verbose=False)
+            self.people_model.predict(blank, imgsz=YOLO_IMGSZ_PEOPLE, verbose=False)
+        except Exception:
+            pass
+        self.warm = True
+
+    # --- fire + smoke (best.pt) ---
     def _fire(self, frame):
         boxes, fire_conf, smoke_conf = [], 0.0, 0.0
-        for r in self.fire_model(frame, verbose=False):
+        results = self.fire_model.predict(frame, imgsz=YOLO_IMGSZ_FIRE,
+                                          conf=FIRE_CONF_TRIGGER, verbose=False)
+        for r in results:
             for box in r.boxes:
                 conf = float(box.conf[0])
-                if conf < 0.25:
-                    continue
                 label = self.fire_model.names[int(box.cls[0])].lower()
                 x1, y1, x2, y2 = map(int, box.xyxy[0])
                 b = {"x": x1, "y": y1, "w": x2 - x1, "h": y2 - y1, "conf": conf}
@@ -131,66 +208,153 @@ class Detector:
                     boxes.append({**b, "label": "smoke"})
         return boxes, fire_conf, smoke_conf
 
-    # --- original classical smoke detector ---
-    @staticmethod
-    def _smoke_classical(frame):
-        gray = _cv2.cvtColor(frame, _cv2.COLOR_BGR2GRAY)
-        blur = _cv2.GaussianBlur(gray, (21, 21), 0)
-        diff = _cv2.absdiff(gray, blur)
-        _, thresh = _cv2.threshold(diff, 25, 255, _cv2.THRESH_BINARY)
-        smoke_pixels = _cv2.countNonZero(thresh)
-        # map pixel count → a confidence-like 0..1 around the original 35000 gate
-        detected = smoke_pixels > 35000
-        conf = min(0.95, smoke_pixels / 70000.0) if detected else 0.0
-        return detected, conf
+    # --- classical grey-drift measure: CORROBORATION ONLY ---
+    def _smoke_texture_hint(self, frame, ctx) -> float:
+        """A 0-1 "this looks like drifting grey haze" score.
 
-    # --- original people logic (yolov8n) ---
+        This deliberately **cannot raise an alarm on its own**. It keys on
+        colourlessness, softness and movement, and an ordinary indoor webcam
+        scene — a plain wall, a face, and the sensor noise every camera
+        produces — satisfies all three. (Measured: a static wall plus a face
+        plus typical webcam noise tripped the old standalone version on 6 of 6
+        frames.) It is only ever used to nudge the confidence of a smoke box
+        the model has already found.
+        """
+        gray = _cv2.cvtColor(frame, _cv2.COLOR_BGR2GRAY)
+        prev, ctx.prev_gray = ctx.prev_gray, gray
+        if prev is None:
+            return 0.0
+        hsv = _cv2.cvtColor(frame, _cv2.COLOR_BGR2HSV)
+        mask = ((hsv[:, :, 1] < 62) & (hsv[:, :, 2] > 85) &
+                (hsv[:, :, 2] < 225)).astype(_np.uint8)
+        coverage = float(mask.mean())
+        if coverage < 0.30 or not mask.any():
+            return 0.0
+        motion = float(_cv2.absdiff(gray, prev)[mask > 0].mean())
+        detail = float(_cv2.Laplacian(gray, _cv2.CV_16S).var())
+        if motion < 2.5 or detail > 900:
+            return 0.0
+        return round(min(1.0, (coverage - 0.30) / 0.35), 2)
+
+    # --- people (yolov8n) ---
     def _people(self, frame):
         boxes = []
         h_frame, w_frame = frame.shape[:2]
-        for r in self.people_model(frame, imgsz=320, conf=0.3, verbose=False):
+        results = self.people_model.predict(frame, imgsz=YOLO_IMGSZ_PEOPLE,
+                                            conf=0.3, classes=[0], verbose=False)
+        for r in results:
             for box in r.boxes:
-                if int(box.cls[0]) != 0:
-                    continue
                 x1, y1, x2, y2 = map(int, box.xyxy[0])
                 w, h = x2 - x1, y2 - y1
-                area = w * h
-                if h < 40 or w < 20 or area < 2000:
+                if h < 40 or w < 20 or w * h < 2000:
                     continue
                 ar = h / max(w, 1)
                 if ar < 0.8 or ar > 3.5:
                     continue
                 cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
-                if cx < 0.1 * w_frame or cx > 0.9 * w_frame:
+                if not (0.05 * w_frame < cx < 0.95 * w_frame):
                     continue
-                if cy < 0.1 * h_frame or cy > 0.9 * h_frame:
+                if not (0.05 * h_frame < cy < 0.98 * h_frame):
                     continue
                 boxes.append({"x": x1, "y": y1, "w": w, "h": h,
                               "label": "person", "conf": float(box.conf[0])})
         return boxes
 
-    def detect(self, frame):
-        fboxes, fire_conf, y_smoke_conf = self._fire(frame)
-        c_smoke, c_smoke_conf = self._smoke_classical(frame)
-        pboxes = self._people(frame)
-        boxes = fboxes + pboxes
+    def detect(self, frame, ctx: "DetectContext" = None, want_people: bool = True):
+        """Run detection on one frame.
 
-        smoke_conf = max(y_smoke_conf, c_smoke_conf)
-        smoke = smoke_conf > 0.0 or c_smoke
+        `ctx` carries the calling camera's own history (see DetectContext).
+        `want_people=False` skips the person model for this pass and reuses the
+        last headcount — the caller alternates so flame latency stays minimal.
+        The returned summary's `people` is None on a skipped pass, which tells
+        the caller to keep whatever count it already had.
+        """
+        ctx = ctx or self._fallback_ctx
+        raw_boxes, fire_conf, smoke_conf_raw = self._fire(frame)
+
+        if want_people:
+            pboxes = self._people(frame)
+            ctx.people = pboxes
+            people = len(pboxes)
+        else:
+            pboxes = ctx.people              # reuse so overlays don't flicker
+            people = None
+
+        ycrcb = _cv2.cvtColor(frame, _cv2.COLOR_BGR2YCrCb)
+        hint = self._smoke_texture_hint(frame, ctx)
+
+        # ---- sanity-check every candidate box against the person picture ----
+        fire_boxes, smoke_boxes = [], []
+        fire_conf, smoke_conf = 0.0, 0.0
+        for b in raw_boxes:
+            skin = _skin_fraction(ycrcb, b)
+            on_person = _overlap_with_people(b, pboxes)
+            if b["label"] == "smoke":
+                # a face, a hand or a grey jumper is not smoke, no matter what
+                # the model scored it
+                if b["conf"] < SMOKE_CONF_TRIGGER:
+                    continue
+                if skin > SKIN_MAX_IN_BOX or on_person > PERSON_OVERLAP_VETO:
+                    continue
+                smoke_boxes.append(b)
+                smoke_conf = max(smoke_conf, b["conf"])
+            else:
+                # warm skin under tungsten light can read as flame to a weak
+                # detection — reject only when it is clearly a person's skin
+                # AND the model was not confident
+                if b["conf"] < 0.5 and skin > 0.35 and on_person > PERSON_OVERLAP_VETO:
+                    continue
+                fire_boxes.append(b)
+                fire_conf = max(fire_conf, b["conf"])
+
+        # ---- smoke must also persist; fire is called on the first frame ----
+        now = _time.time()
+        smoke = False
+        if smoke_boxes:
+            ctx.smoke_hits.append(now)
+            # corroborating haze in the wider scene lets it confirm sooner
+            needed = max(2, SMOKE_PERSIST_HITS - (1 if hint > 0.4 else 0))
+            recent = [t for t in ctx.smoke_hits if now - t <= SMOKE_PERSIST_WINDOW]
+            smoke = len(recent) >= needed
+            if smoke and hint > 0.4:
+                smoke_conf = min(0.99, smoke_conf + 0.05)
+        elif ctx.smoke_hits and now - ctx.smoke_hits[-1] > SMOKE_PERSIST_WINDOW:
+            ctx.smoke_hits.clear()
+
+        boxes = fire_boxes + (smoke_boxes if smoke else []) + pboxes
         summary = {
-            "fire": fire_conf >= 0.3, "fire_conf": round(fire_conf, 2),
-            "smoke": bool(smoke), "smoke_conf": round(smoke_conf, 2),
-            "people": len(pboxes),
+            "fire": fire_conf >= FIRE_CONF_TRIGGER, "fire_conf": round(fire_conf, 2),
+            "smoke": smoke, "smoke_conf": round(smoke_conf if smoke else 0.0, 2),
+            "people": people,
         }
         return boxes, summary
 
 
 _DETECTOR = None
+_DETECTOR_LOCK = __import__("threading").Lock()
 
 
 def get_detector():
     """Singleton real detector (lazy — only when a live camera opens)."""
     global _DETECTOR
-    if _DETECTOR is None:
-        _DETECTOR = Detector()
+    with _DETECTOR_LOCK:
+        if _DETECTOR is None:
+            _DETECTOR = Detector()
+            _DETECTOR.warmup()
     return _DETECTOR
+
+
+def preload_detector_async():
+    """Load + warm the models on a background thread at server start, so the
+    first camera a user adds detects on its very first frame instead of
+    stalling for several seconds while torch wakes up."""
+    import threading
+
+    def _run():
+        try:
+            get_detector()
+            print("   ✓ vision models ready (fire + person)")
+        except Exception as e:                       # pragma: no cover
+            print(f"   ⚠ vision models unavailable: {str(e)[:90]}")
+
+    threading.Thread(target=_run, name="detector-preload", daemon=True).start()

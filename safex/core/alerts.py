@@ -114,5 +114,40 @@ class AlertManager:
 
         return new
 
+    def compliance_alert(self, v: dict) -> Optional[Alert]:
+        """Raise a fire-safety compliance violation.
+
+        Deliberately worded for the person who has to fix it — where it is,
+        what is in the way, and what to do — because unlike a fire alarm this
+        one is actionable long before anything is burning.
+        """
+        sev = {"NARROWED": "WARNING", "OBSTRUCTED": "DANGER",
+               "BLOCKED": "CRITICAL"}.get(v["severity"], "WARNING")
+        speak = v["severity"] in ("OBSTRUCTED", "BLOCKED")
+
+        if v.get("type") == "asset":
+            title = f"{v.get('label','Fire-safety asset')} — {v['room_name']}"
+            voice = (f"Fire safety alert. {v.get('label','An asset')} in "
+                     f"{v['room_name']} is {v.get('state','unavailable').lower()}.")
+        elif v.get("type") == "fire_door":
+            # a held-open fire door is a different failure from a blocked
+            # corridor, and telling a nurse to "clear the escape route" when
+            # the problem is a wedge under a door helps nobody
+            door = v.get("label") or "Fire door"
+            title = f"{door} not closed — {v['room_name']}"
+            voice = (f"Fire safety alert. {door} in {v['room_name']} is being "
+                     f"held open. Close it now.")
+        else:
+            what = ", ".join(o["label"] for o in (v.get("objects") or [])[:2])
+            title = (f"Escape route {v['severity'].lower()} in {v['room_name']}"
+                     + (f" — {what}" if what else ""))
+            voice = (f"Fire safety alert. The escape route in {v['room_name']} is "
+                     f"{v['severity'].lower()}. Clear it immediately.")
+
+        return self._emit(f"compliance:{v['key']}", Alert(
+            sev, v["room"], v["room_name"], title,
+            v.get("action", "Clear the escape route."),
+            speak=speak, voice=voice if speak else ""))
+
     def snapshot(self, limit: int = 25) -> List[dict]:
         return [a.as_dict() for a in list(self.feed)[:limit]]

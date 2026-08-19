@@ -4,3 +4,13 @@ __pycache__/
 venv/
 .DS_Store
 *.log
+
+# Runtime state, not source: the site document, its backups, uploaded floor
+# plans and the audit log are all generated on first run and are specific to
+# one deployment. A fresh clone builds its own.
+data/
+web/assets/plans/
+
+# scratch
+ppt_work/
+*.pdf

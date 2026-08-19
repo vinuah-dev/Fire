@@ -31,22 +31,55 @@ BANNER = f"""
 
 
 def _open_browser():
+    import os
     time.sleep(1.6)
     try:
-        webbrowser.open(f"http://{HOST}:{PORT}")
+        webbrowser.open(f"http://{os.environ.get('HOST', HOST)}:"
+                        f"{os.environ.get('PORT', PORT)}")
     except Exception:
         pass
 
 
+def _force_utf8_console():
+    """Windows consoles still default to cp1252, which cannot print the box
+    characters this banner (and the log lines) use — the process would die on
+    its own startup message. Reconfiguring the streams fixes it everywhere."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
+
 def main():
+    _force_utf8_console()
     ap = argparse.ArgumentParser(description=PRODUCT_NAME)
     ap.add_argument("--no-browser", action="store_true",
                     help="don't auto-open the dashboard")
     ap.add_argument("--camera", action="store_true",
                     help="enable live computer-vision camera intelligence")
+    ap.add_argument("--port", type=int, default=None,
+                    help=f"port to serve on (default {PORT})")
+    ap.add_argument("--host", default=None,
+                    help=f"interface to bind (default {HOST})")
     args = ap.parse_args()
 
-    print(BANNER)
+    # honour --host/--port by exporting them the way the server already reads
+    # deployment settings, so one code path covers local, Render and Railway
+    import os as _os
+    if args.port:
+        _os.environ["PORT"] = str(args.port)
+    if args.host:
+        _os.environ["HOST"] = args.host
+    elif args.port:
+        # PORT alone makes the server assume a cloud deploy and bind every
+        # interface; asking for a different local port should not quietly put
+        # the dashboard on the network
+        _os.environ["HOST"] = HOST
+
+    host = _os.environ.get("HOST", HOST)
+    port = _os.environ.get("PORT", PORT)
+    print(BANNER.replace(f"{HOST}:{PORT}", f"{host}:{port}"))
 
     if args.camera:
         # Enable real camera capture + YOLO detection. The camera manager will

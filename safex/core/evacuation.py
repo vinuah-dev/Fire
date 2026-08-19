@@ -18,13 +18,21 @@ from ..sensors.plant_layout import EXITS, OPERATIONAL_ZONES, ZONE_MAP, get_zone
 # A zone whose hazard exceeds this is treated as impassable (blocked route).
 IMPASSABLE_HAZARD = 75.0
 
+# Moving between floors costs more than walking a corridor — stairs are slow,
+# and crowded stairs are slower still. This makes the router prefer to stay on
+# a floor until it must descend, which is how real egress plans behave.
+STAIR_COST = 2.4
 
-def _edge_cost(hazard: float) -> float:
-    """Traversal cost of stepping into a zone given its hazard score."""
+
+def _edge_cost(hazard: float, frm: str, to: str) -> float:
+    """Traversal cost of stepping from one room into the next."""
     if hazard >= IMPASSABLE_HAZARD:
         return float("inf")
     # 1 base step + non-linear penalty as hazard climbs
-    return 1.0 + (hazard / 100.0) ** 1.5 * 12.0
+    cost = 1.0 + (hazard / 100.0) ** 1.5 * 12.0
+    if ZONE_MAP[frm].floor != ZONE_MAP[to].floor:
+        cost += STAIR_COST
+    return cost
 
 
 def route_from(zone_id: str, hazards: Dict[str, float]) -> Optional[dict]:
@@ -43,7 +51,7 @@ def route_from(zone_id: str, hazards: Dict[str, float]) -> Optional[dict]:
             best_exit = cur
             break
         for nb in get_zone(cur).neighbors:
-            step = _edge_cost(hazards.get(nb, 0.0))
+            step = _edge_cost(hazards.get(nb, 0.0), cur, nb)
             if step == float("inf"):
                 continue
             ng = g[cur] + step
@@ -55,7 +63,8 @@ def route_from(zone_id: str, hazards: Dict[str, float]) -> Optional[dict]:
 
     if best_exit is None:
         return {"path": [zone_id], "exit": None, "cost": float("inf"),
-                "blocked": True}
+                "blocked": True, "path_floors": [ZONE_MAP[zone_id].floor],
+                "floors_crossed": 0}
 
     path = [best_exit]
     cur = best_exit
@@ -64,8 +73,13 @@ def route_from(zone_id: str, hazards: Dict[str, float]) -> Optional[dict]:
         path.append(cur)
     path.reverse()
     exit_name = ZONE_MAP[best_exit].name if best_exit in ZONE_MAP else best_exit
+    floors = [ZONE_MAP[p].floor for p in path]
+    stairs = [p for p in path if ZONE_MAP[p].vertical]
     return {"path": path, "exit": best_exit, "exit_name": exit_name,
-            "cost": round(g[best_exit], 2), "blocked": False}
+            "cost": round(g[best_exit], 2), "blocked": False,
+            "path_floors": floors,
+            "floors_crossed": len(set(floors)) - 1,
+            "via_stairs": sorted(set(s.split("-")[0] for s in stairs))}
 
 
 def plan_evacuation(hazards: Dict[str, float],
@@ -79,6 +93,7 @@ def plan_evacuation(hazards: Dict[str, float],
     """
     routes = {}
     exit_load: Dict[str, int] = {e: 0 for e in EXITS}
+    floor_load: Dict[str, int] = {}
     people_at_risk = 0
     blocked_zones = []
 
@@ -88,7 +103,8 @@ def plan_evacuation(hazards: Dict[str, float],
             continue
         people_at_risk += occ
         r = route_from(z.id, hazards)
-        routes[z.id] = {**r, "occupancy": occ}
+        routes[z.id] = {**r, "occupancy": occ, "floor": z.floor}
+        floor_load[str(z.floor)] = floor_load.get(str(z.floor), 0) + occ
         if r["blocked"] or r["exit"] is None:
             blocked_zones.append(z.id)
         elif r["exit"]:
@@ -97,6 +113,7 @@ def plan_evacuation(hazards: Dict[str, float],
     return {
         "routes": routes,
         "exit_load": exit_load,
+        "floor_load": floor_load,
         "people_at_risk": people_at_risk,
         "blocked_zones": blocked_zones,
         "recommended_exit": (min(exit_load, key=exit_load.get)

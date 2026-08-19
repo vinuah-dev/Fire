@@ -52,9 +52,10 @@ class ZoneRisk:
 class HazardEngine:
     def __init__(self):
         self._prev: Dict[str, float] = {}
+        self._trend: Dict[str, float] = {}
 
     def score_zone(self, zone: Zone, reading: Dict[str, float],
-                   occupancy: int) -> ZoneRisk:
+                   occupancy: int, dt: float = 1.0) -> ZoneRisk:
         factors: Dict[str, float] = {}
         drivers: List[str] = []
 
@@ -85,18 +86,29 @@ class HazardEngine:
 
         # A confirmed flame — or heavy smoke — is a serious hazard in its own
         # right. It must raise the alarm even in an EMPTY room (no occupancy to
-        # amplify it), so we floor the score into the HIGH band. This is what
-        # makes a camera fire/smoke detection open an incident and fire alerts
-        # whether or not workers are present.
+        # amplify it), so we floor the score by flame confidence. The lowest
+        # rung sits just above the incident threshold, so the first frame a
+        # camera calls fire on already opens an incident and speaks an alert.
         flame = float(reading.get("fire", 0.0))
         smoke_read = float(reading.get("smoke", 0.0))
-        if flame >= 0.5:
-            score = max(score, 62.0)
+        if flame >= 0.70:
+            score = max(score, 82.0)          # CRITICAL
+        elif flame >= 0.45:
+            score = max(score, 70.0)          # HIGH
+        elif flame >= 0.22:
+            score = max(score, 58.0)          # opens an incident immediately
         elif smoke_read >= 65:
             score = max(score, 57.0)
 
         band, color = hazard_band(score)
-        trend = round(score - self._prev.get(zone.id, score), 2)
+
+        # trend is expressed in score points PER SECOND (smoothed), so it means
+        # the same thing no matter how fast the control loop runs
+        prev = self._prev.get(zone.id)
+        rate = 0.0 if (prev is None or dt <= 0) else (score - prev) / dt
+        ema = self._trend.get(zone.id, 0.0) * 0.72 + rate * 0.28
+        self._trend[zone.id] = ema
+        trend = round(ema, 2)
         self._prev[zone.id] = score
 
         return ZoneRisk(

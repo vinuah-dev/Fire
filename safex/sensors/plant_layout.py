@@ -1,14 +1,25 @@
-"""
-Digital twin of the plant floor.
+"""Digital twin of the site — an adapter over the editable site document.
 
-Zones are laid out on a coarse floor grid (used for the heat-map and the
-evacuation graph). Each zone carries a risk *profile* — which hazards it is
-prone to and how many workers normally occupy it. This is the single source of
-truth consumed by the sensor simulator, hazard engine and evacuation router.
+The building used to be hardcoded here. It now comes from `safex.site`, which
+an operator edits from the dashboard: add or delete floors, draw rooms over an
+uploaded floor-plan image, place fire-safety markers, and map cameras to rooms.
+
+Everything else in the platform still imports `ZONES`, `ZONE_MAP`, `EXITS`,
+`OPERATIONAL_ZONES` and friends from this module, so those objects are
+**mutated in place** when the site changes rather than rebound. A module that
+did `from .plant_layout import ZONE_MAP` at import time therefore keeps seeing
+the current building, which is what makes live editing safe.
+
+Rooms are rectangles in normalised plan coordinates; two rooms are connected
+when they share a wall. Muster points are the only exits, and stair cores are
+the only way between floors — so the evacuation router naturally walks people
+down a stairwell and out at ground level.
 """
 from __future__ import annotations
 from dataclasses import dataclass, field
-from typing import List, Tuple
+from typing import Dict, List, Tuple
+
+from ..site import site_store
 
 
 @dataclass
@@ -16,99 +27,91 @@ class Zone:
     id: str
     name: str
     category: str
-    grid: Tuple[int, int]          # (row, col) on the floor grid
-    base_occupancy: int            # typical worker count
-    hazards: List[str]             # hazards this zone is prone to
-    is_exit: bool = False          # muster point / plant egress
-    critical_asset: bool = False   # high-value / high-consequence area
+    grid: Tuple[int, int]          # legacy row/col hint (derived from the rect)
+    base_occupancy: int
+    hazards: List[str]
+    floor: int = 0
+    is_exit: bool = False
+    critical_asset: bool = False
+    vertical: bool = False
+    rect: List[float] = field(default_factory=lambda: [0.0, 0.0, 0.1, 0.1])
     neighbors: List[str] = field(default_factory=list)
 
 
-# Floor grid is 4 rows x 5 cols. Zones sit on cells; movement is 4-connected
-# through shared corridors, modelled by the `neighbors` adjacency below.
-FLOOR_ROWS, FLOOR_COLS = 4, 5
+# These containers are the platform's shared view of the building. They are
+# never rebound — only mutated — see the module docstring.
+ZONES: List[Zone] = []
+ZONE_MAP: Dict[str, Zone] = {}
+EXITS: List[str] = []
+OPERATIONAL_ZONES: List[Zone] = []
+STAIRS: List[str] = []
+FLOORS: List = []
 
-ZONES: List[Zone] = [
-    # ---- Row 0 : production north ----
-    Zone("Z1", "Reactor Hall A", "Process", (0, 0), 6,
-         ["gas", "temperature", "fire"], critical_asset=True,
-         neighbors=["Z2", "Z6"]),
-    Zone("Z2", "Reactor Hall B", "Process", (0, 1), 6,
-         ["gas", "temperature", "fire"], critical_asset=True,
-         neighbors=["Z1", "Z3", "Z7"]),
-    Zone("Z3", "Distillation Unit", "Process", (0, 2), 4,
-         ["gas", "temperature", "smoke", "fire"], critical_asset=True,
-         neighbors=["Z2", "Z4", "Z8"]),
-    Zone("Z4", "Compressor Bay", "Utilities", (0, 3), 3,
-         ["vibration", "noise", "temperature"],
-         neighbors=["Z3", "EXIT_N", "Z9"]),
-    Zone("EXIT_N", "North Muster Point", "Egress", (0, 4), 0,
-         [], is_exit=True, neighbors=["Z4", "Z10"]),
-
-    # ---- Row 1 : storage / handling ----
-    Zone("Z6", "Solvent Storage", "Storage", (1, 0), 2,
-         ["gas", "smoke", "fire"], critical_asset=True,
-         neighbors=["Z1", "Z7", "Z11"]),
-    Zone("Z7", "Chemical Warehouse", "Storage", (1, 1), 4,
-         ["gas", "smoke", "fire"],
-         neighbors=["Z2", "Z6", "Z8", "Z12"]),
-    Zone("Z8", "Central Corridor", "Circulation", (1, 2), 2,
-         ["smoke"], neighbors=["Z3", "Z7", "Z9", "Z13"]),
-    Zone("Z9", "Boiler Room", "Utilities", (1, 3), 3,
-         ["temperature", "smoke", "fire", "vibration"], critical_asset=True,
-         neighbors=["Z4", "Z8", "Z10", "Z14"]),
-    Zone("Z10", "Electrical Substation", "Utilities", (1, 4), 2,
-         ["fire", "temperature"], critical_asset=True,
-         neighbors=["EXIT_N", "Z9", "EXIT_E"]),
-
-    # ---- Row 2 : logistics ----
-    Zone("Z11", "Loading Bay West", "Logistics", (2, 0), 5,
-         ["vibration", "noise"],
-         neighbors=["Z6", "Z12", "EXIT_W"]),
-    Zone("Z12", "Packaging Line", "Logistics", (2, 1), 8,
-         ["temperature", "vibration"],
-         neighbors=["Z7", "Z11", "Z13"]),
-    Zone("Z13", "Quality Lab", "Support", (2, 2), 3,
-         ["gas", "smoke"],
-         neighbors=["Z8", "Z12", "Z14"]),
-    Zone("Z14", "Maintenance Shop", "Support", (2, 3), 4,
-         ["fire", "vibration", "noise"],
-         neighbors=["Z9", "Z13", "EXIT_E"]),
-    Zone("EXIT_E", "East Muster Point", "Egress", (2, 4), 0,
-         [], is_exit=True, neighbors=["Z10", "Z14"]),
-
-    # ---- Row 3 : offices / control ----
-    Zone("EXIT_W", "West Muster Point", "Egress", (3, 0), 0,
-         [], is_exit=True, neighbors=["Z11", "Z16"]),
-    Zone("Z16", "Control Room", "Command", (3, 1), 5,
-         ["fire"], critical_asset=True,
-         neighbors=["Z12", "EXIT_W", "Z17"]),
-    Zone("Z17", "Admin Offices", "Support", (3, 2), 12,
-         ["fire"], neighbors=["Z13", "Z16", "Z18"]),
-    Zone("Z18", "Canteen", "Support", (3, 3), 20,
-         ["fire", "smoke"], neighbors=["Z14", "Z17", "EXIT_S"]),
-    Zone("EXIT_S", "South Muster Point", "Egress", (3, 4), 0,
-         [], is_exit=True, neighbors=["Z18"]),
-]
-
-ZONE_MAP = {z.id: z for z in ZONES}
-
-# --- self-heal the adjacency graph: make every edge bidirectional and drop
-# --- any dangling references so the evacuation router can never crash.
-for _z in ZONES:
-    _z.neighbors = [n for n in _z.neighbors if n in ZONE_MAP]
-for _z in ZONES:
-    for _n in list(_z.neighbors):
-        if _z.id not in ZONE_MAP[_n].neighbors:
-            ZONE_MAP[_n].neighbors.append(_z.id)
-
-EXITS = [z.id for z in ZONES if z.is_exit]
-OPERATIONAL_ZONES = [z for z in ZONES if not z.is_exit]
+FLOOR_ROWS, FLOOR_COLS = 4, 6      # legacy grid hints for anything still asking
 
 
+def _zone_from_room(room) -> Zone:
+    # a coarse row/col, purely so legacy callers that expect a grid still work
+    col = int(room.rect[0] * FLOOR_COLS)
+    row = int(room.rect[1] * FLOOR_ROWS)
+    return Zone(
+        id=room.id, name=room.name, category=room.category,
+        grid=(row, col), base_occupancy=room.base_occupancy,
+        hazards=list(room.hazards), floor=room.floor,
+        is_exit=room.is_exit, critical_asset=room.critical,
+        vertical=room.vertical, rect=list(room.rect),
+        neighbors=list(room.neighbors),
+    )
+
+
+def rebuild(site=None) -> None:
+    """Re-derive every shared container from the current site document."""
+    site = site or site_store.site
+    zones = [_zone_from_room(r) for r in site.rooms]
+
+    ZONES[:] = zones
+    ZONE_MAP.clear()
+    ZONE_MAP.update({z.id: z for z in zones})
+    EXITS[:] = [z.id for z in zones if z.is_exit]
+    OPERATIONAL_ZONES[:] = [z for z in zones if not z.is_exit]
+    STAIRS[:] = [z.id for z in zones if z.vertical]
+    FLOORS[:] = list(site.floors)
+
+    # drop any dangling neighbour a hand-edited file might carry
+    for z in ZONES:
+        z.neighbors = [n for n in z.neighbors if n in ZONE_MAP and n != z.id]
+
+
+rebuild()
+site_store.on_change(rebuild)
+
+
+# ---------------------------------------------------------------------------
+# Helpers used across the platform
+# ---------------------------------------------------------------------------
 def get_zone(zone_id: str) -> Zone:
     return ZONE_MAP[zone_id]
 
 
+def zone_floor(zone_id: str) -> int:
+    z = ZONE_MAP.get(zone_id)
+    return z.floor if z else 0
+
+
+def floor_meta() -> List[dict]:
+    return [{"id": f.id, "name": f.name, "subtitle": f.subtitle,
+             "short": f.short or f.name[:2].upper(),
+             "plan_image": f.plan_image, "plan_opacity": f.plan_opacity,
+             "rows": FLOOR_ROWS, "cols": FLOOR_COLS} for f in FLOORS]
+
+
+def zones_on(floor_id: int) -> List[Zone]:
+    return [z for z in ZONES if z.floor == floor_id]
+
+
 def total_base_occupancy() -> int:
     return sum(z.base_occupancy for z in ZONES)
+
+
+def first_operational_zone() -> str:
+    return OPERATIONAL_ZONES[0].id if OPERATIONAL_ZONES else ""

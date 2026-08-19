@@ -19,7 +19,7 @@ import time
 
 # Map each camera index (from config.CAMERA_SOURCES order) to a plant zone.
 # Adjust to match where each camera physically points.
-CAMERA_ZONE_MAP = {0: "Z16", 1: "Z6"}   # laptop cam -> Control Room, phone -> Solvent Storage
+CAMERA_ZONE_MAP = {0: "A1", 1: "Z6"}   # laptop cam -> Control Room (L2), phone -> Solvent Storage (G)
 
 _bridge_thread = None
 _running = False

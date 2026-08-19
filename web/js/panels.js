@@ -79,19 +79,29 @@
         scales:{y:{min:0,max:100,grid:{color:'rgba(126,164,224,.07)'},
           ticks:{color:'#5b6c92',font:{size:9,family:'JetBrains Mono'},stepSize:25}},x:{display:false}}}});
   }
+  let lastTrend=0;
   function renderTrend(hist,p){
     ensureChart(); if(!chart) return;
+    document.getElementById('trendNow').textContent=`▮ ${p.score.toFixed(1)}`;
+    // the history itself only advances once a second — redrawing the chart on
+    // every snapshot is pure cost
+    const now=performance.now();
+    if(now-lastTrend < 900) return;
+    lastTrend=now;
     const data=hist.slice(-60);
     chart.data.labels=data.map((_,i)=>i);
     chart.data.datasets[0].data=data;
     chart.data.datasets[0].borderColor=p.color;
     chart.update('none');
-    document.getElementById('trendNow').textContent=`▮ ${p.score.toFixed(1)}`;
   }
 
   /* ---- watchlist ---- */
+  let wlSig='';
   function renderWatchlist(wl){
     const el=document.getElementById('watchlist');
+    const sig=JSON.stringify(wl||[]);
+    if(sig===wlSig) return;
+    wlSig=sig;
     if(!wl||!wl.length){ el.innerHTML=`<div class="empty">◇ No zones trending into danger</div>`; return; }
     el.innerHTML=wl.map(w=>{
       const eta = w.eta_ticks && w.eta_ticks<999 ? `ETA ~${w.eta_ticks}s to alarm` : 'rising';
@@ -105,9 +115,15 @@
 
   /* ---- alerts + voice ---- */
   const seen=new Set();
+  let alertSig='';
   function renderAlerts(alerts,fresh){
     const el=document.getElementById('alerts');
     document.getElementById('alertCount').textContent=alerts.length;
+    // rebuilding this list on every snapshot is a visible main-thread hitch at
+    // 4 Hz — the markup only changes when the alerts themselves do
+    const sig=alerts.map(a=>a.id).join('|');
+    if(sig===alertSig){ (fresh||[]).forEach(a=>{ if(a.speak && !seen.has(a.id)){ seen.add(a.id); speak(a.voice||a.title); }}); return; }
+    alertSig=sig;
     el.innerHTML = alerts.length ? alerts.map(a=>{
       const t=new Date(a.t*1000).toLocaleTimeString('en-GB');
       return `<div class="alert ${a.severity}"><div class="alert-body">
@@ -146,10 +162,16 @@
 
   /* ---- incident timeline ---- */
   const open=new Set();
+  let incSig='';
   function renderIncidents(inc){
     const el=document.getElementById('incidents');
     document.getElementById('incCount').textContent=`${inc.active_count} active`;
     const active=inc.active||[], hist=inc.history||[];
+    // timelines grow one entry at a time; re-rendering every card 4x a second
+    // is what produced the long tasks that made the whole page stutter
+    const sig=[...active,...hist].map(i=>`${i.id}:${i.status}:${i.severity}:${i.timeline.length}:${i.peak_score}`).join('|');
+    if(sig===incSig) return;
+    incSig=sig;
     if(!active.length && !hist.length){ el.innerHTML=`<div class="empty">◇ No incidents logged</div>`; return; }
     const card=(i,live)=>{
       const tl=i.timeline.map(e=>`<div class="tl-ev ${e.kind}"><span class="tl-time">${(e.time||'').split(' ')[1]||''}</span> <b>${e.kind}</b> — ${e.message}</div>`).join('');
@@ -176,8 +198,121 @@
       if(act==='report'){ window.open('/api/report/'+b.dataset.id,'_blank'); }}));
   }
 
+  /* ---- fire-safety compliance ----------------------------------------
+     Deliberately its own panel rather than mixed into the alert feed: a
+     blocked fire exit is not an emergency happening now, it is a building
+     that would fail an inspection — a different job, for a different person,
+     on a different clock.
+  -------------------------------------------------------------------- */
+  const SEV_COLOR = {NARROWED:'var(--elevated)', OBSTRUCTED:'var(--high)',
+                     BLOCKED:'var(--critical)'};
+  const BAND_COLOR = {COMPLIANT:'var(--normal)', MINOR:'var(--elevated)',
+                      MAJOR:'var(--high)', CRITICAL:'var(--critical)'};
+  let compSig='';
+  function renderCompliance(c){
+    if(!c) return;
+    const band=document.getElementById('compBand'), score=document.getElementById('compScore');
+    if(!band) return;
+    band.textContent=c.band; band.style.color=BAND_COLOR[c.band]||'var(--mut)';
+    band.style.borderColor=BAND_COLOR[c.band]||'var(--edge)';
+    SAFEX.tween(score, c.score, 0);
+    score.style.color=BAND_COLOR[c.band]||'var(--ink)';
+
+    const sig=JSON.stringify([c.by_floor.map(f=>f.score),
+                              c.violations.map(v=>v.key+v.severity)]);
+    if(sig===compSig) return;
+    compSig=sig;
+
+    document.getElementById('compFloors').innerHTML=(c.by_floor||[]).map(f=>`
+      <div class="comp-floor" title="${f.name}: ${f.violations} violation(s)">
+        <span class="cf-name">${f.name}</span>
+        <span class="cf-bar"><i style="width:${f.score}%;background:${BAND_COLOR[f.band]}"></i></span>
+        <span class="cf-score" style="color:${BAND_COLOR[f.band]}">${f.score}</span>
+      </div>`).join('');
+
+    const el=document.getElementById('compViolations');
+    el.innerHTML = c.violations.length ? c.violations.map(v=>{
+      const mins = v.duration_s>=60 ? `${Math.round(v.duration_s/60)} min` : `${Math.round(v.duration_s)}s`;
+      const objs = (v.objects||[]).map(o=>o.label).join(', ');
+      return `<div class="cv-row" data-room="${v.room}">
+        <div class="cv-sev" style="background:${SEV_COLOR[v.severity]}"></div>
+        <div class="cv-body">
+          <div class="cv-title">${v.room_name}<span class="cv-tag"
+            style="color:${SEV_COLOR[v.severity]}">${v.severity}</span></div>
+          <div class="cv-detail">${v.detail}${objs?` · ${objs}`:''}</div>
+          <div class="cv-meta">${v.summary||''} · open ${mins} · ${v.camera_name||v.camera}</div>
+        </div></div>`;
+    }).join('') : `<div class="empty">◇ Every escape route is clear</div>`;
+    el.querySelectorAll('.cv-row').forEach(r=>r.addEventListener('click',()=>{
+      if(window.SAFEX_FLOOR) window.SAFEX_FLOOR.show(r.dataset.room);
+    }));
+  }
+
+  /* ---- automated actions -----------------------------------------------
+     Deliberately visible on the main console rather than buried in a settings
+     page: automation an operator cannot see is automation they cannot
+     supervise. The arming switch, what would fire, and the boundary against
+     the building's certified systems all sit together.
+  --------------------------------------------------------------------- */
+  let actSig = '';
+  function renderActions(a){
+    const list = document.getElementById('actList');
+    if(!list || !a) return;
+    const arm = document.getElementById('actArm');
+    if(arm && arm.checked !== !!a.armed) arm.checked = !!a.armed;
+    const bnd = document.getElementById('actBoundary');
+    if(bnd && a.boundary && !bnd.textContent) bnd.textContent = a.boundary;
+
+    const sig = JSON.stringify([a.armed, (a.suggested||[]).map(x=>x.action+x.zone+x.active),
+                                (a.active||[]).length]);
+    if(sig === actSig) return;
+    actSig = sig;
+
+    const active = (a.active||[]).map(r =>
+      `<div class="act-row done"><b>✓ ${r.action.replace(/_/g,' ')}</b>
+         <span>${r.zone_name||'site'} · ${r.time} · ${r.reason}</span></div>`).join('');
+
+    const sug = (a.suggested||[]).filter(x=>!x.active).slice(0,4).map(x =>
+      `<div class="act-row">
+         <div class="act-txt"><b>${x.label}</b>
+           <span>${x.why}</span>
+           <i>${x.device} · ${x.fail_safe}</i></div>
+         <button class="btn" data-act-run="${x.action}" data-act-zone="${x.zone}"
+           data-confirm="${x.needs_confirm?1:''}">${x.auto?'Run now':'Run'}</button>
+       </div>`).join('');
+
+    list.innerHTML = active + sug ||
+      `<div class="empty">◇ Nothing to act on</div>`;
+
+    list.querySelectorAll('[data-act-run]').forEach(b => b.addEventListener('click', async () => {
+      const body = {action:b.dataset.actRun, zone:b.dataset.actZone};
+      let r = await SAFEX.post('/api/actions/run', body);
+      if(r.status === 'confirm'){
+        if(!confirm(`${r.label}
+
+${r.device}
+${r.fail_safe}
+
+Proceed?`)) return;
+        r = await SAFEX.post('/api/actions/run', {...body, confirmed:true});
+      }
+      SAFEX.toast(r.ok ? `${r.label} — done` : (r.error||'refused'), r.ok?'⚡':'⚠');
+      actSig = '';
+    }));
+  }
+  document.getElementById('actArm')?.addEventListener('change', async e => {
+    const r = await SAFEX.post('/api/actions/arm', {armed: e.target.checked});
+    SAFEX.toast(r.armed ? 'Automated actions ARMED' : 'Automated actions disarmed',
+                r.armed ? '⚡' : '○');
+    actSig = '';
+  });
+  document.getElementById('compReportBtn')?.addEventListener('click', () => {
+    window.open('/api/compliance/report?period=week', '_blank');
+  });
+
   SAFEX.on(s=>{
     renderStatus(s); renderGauge(s.plant); renderKpis(s.kpis);
+    renderCompliance(s.compliance); renderActions(s.actions);
     renderTrend(s.plant_history||[], s.plant);
     renderWatchlist(s.watchlist); renderAlerts(s.alerts, s.new_alerts); renderIncidents(s.incidents);
     evacText = evacAnnouncement(s);   // drives the PA-system repeat

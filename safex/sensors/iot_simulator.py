@@ -39,16 +39,25 @@ EVENT_LABELS = {
     "smoke": "Smoke event",
 }
 
+# How fast each event type develops, in intensity units **per second**. A fire
+# is deliberately aggressive: an operator who injects one should see the zone
+# react immediately, the way a real flame detector would trip.
+EVENT_RAMP = {"fire": 0.55, "smoke": 0.45, "gas_leak": 0.38,
+              "overheat": 0.30, "mechanical": 0.40}
+EVENT_SEED = 0.35             # intensity an event starts at (instant response)
+MITIGATION_DECAY = 0.30       # intensity lost per second once responders act
+SENSOR_TAU = 0.55             # seconds — sensor response lag (low-pass filter)
+
 
 @dataclass
 class ActiveEvent:
     zone_id: str
     kind: str
     started: float
-    intensity: float = 0.0        # current 0-1 ramp value
-    target: float = 1.0           # peak intensity
-    ramp_rate: float = 0.06       # per tick toward target
-    mitigating: bool = False      # true once responders act -> decays
+    intensity: float = EVENT_SEED  # current 0-1 ramp value
+    target: float = 1.0            # peak intensity
+    ramp_rate: float = 0.5         # per SECOND toward target
+    mitigating: bool = False       # true once responders act -> decays
     id: str = field(default_factory=lambda: f"EV{int(time.time()*1000)%100000}")
 
 
@@ -74,13 +83,35 @@ class SensorMesh:
             }
             self.readings[z.id]["fire"] = 0.0  # flame confidence 0-1
 
+    def resync(self):
+        """The building changed under us — fit the sensor mesh to the new room
+        list without disturbing rooms that are still there."""
+        live = {z.id for z in OPERATIONAL_ZONES}
+        for zid in [z for z in self.readings if z not in live]:
+            self.readings.pop(zid, None)
+        for z in OPERATIONAL_ZONES:
+            if z.id not in self.readings:
+                self.readings[z.id] = {
+                    s: SENSOR_ENVELOPE[s]["nominal"] for s in SENSOR_ENVELOPE}
+                self.readings[z.id]["fire"] = 0.0
+            for s in SENSOR_ENVELOPE:
+                self._phase.setdefault((z.id, s), self._rng.uniform(0, math.tau))
+        # an event in a room that no longer exists has nowhere to happen
+        for ev_id in [i for i, ev in self.events.items() if ev.zone_id not in live]:
+            self.events.pop(ev_id, None)
+
     # ------------------------------------------------------------------ events
     def inject(self, zone_id: str, kind: str, target: float = 1.0) -> ActiveEvent:
         if zone_id not in ZONE_MAP or kind not in EVENT_SIGNATURES:
             raise ValueError(f"bad event {kind} @ {zone_id}")
+        tgt = max(0.3, min(1.0, target))
         ev = ActiveEvent(zone_id=zone_id, kind=kind, started=time.time(),
-                         target=max(0.3, min(1.0, target)))
+                         target=tgt, intensity=min(EVENT_SEED, tgt),
+                         ramp_rate=EVENT_RAMP.get(kind, 0.4))
         self.events[ev.id] = ev
+        # apply the event to the sensor field straight away so the very next
+        # snapshot already shows it — no waiting for the next physics step
+        self.tick(0.0, snap=True)
         return ev
 
     def mitigate_zone(self, zone_id: str):
@@ -94,19 +125,28 @@ class SensorMesh:
         self._init_readings()
 
     # -------------------------------------------------------------------- tick
-    def tick(self) -> Dict[str, Dict[str, float]]:
+    def tick(self, dt: float = 1.0, snap: bool = False
+             ) -> Dict[str, Dict[str, float]]:
+        """Integrate the sensor field forward by `dt` seconds.
+
+        Everything is expressed per second, so the caller is free to run the
+        loop at 1 Hz or 20 Hz without changing how an incident develops.
+        `snap=True` writes the target values directly (no sensor lag), used the
+        instant an event is injected so the dashboard reacts immediately.
+        """
         now = time.time()
         elapsed = now - self._t0
+        dt = max(0.0, min(2.0, dt))
 
         # advance / retire events
         dead = []
         for ev in self.events.values():
             if ev.mitigating:
-                ev.intensity = max(0.0, ev.intensity - 0.04)
+                ev.intensity = max(0.0, ev.intensity - MITIGATION_DECAY * dt)
                 if ev.intensity <= 0.01:
                     dead.append(ev.id)
             else:
-                ev.intensity = min(ev.target, ev.intensity + ev.ramp_rate)
+                ev.intensity = min(ev.target, ev.intensity + ev.ramp_rate * dt)
         for d in dead:
             self.events.pop(d, None)
 
@@ -125,18 +165,24 @@ class SensorMesh:
                             contrib[nb][s] = max(contrib[nb].get(s, 0.0),
                                                  gain * ev.intensity * 0.35)
 
+        # sensor lag: readings chase their target instead of jumping, which is
+        # what a real transmitter does (and keeps a 5 Hz feed from looking noisy)
+        alpha = 1.0 if snap else (1.0 - math.exp(-dt / SENSOR_TAU) if dt > 0 else 0.0)
+
         # compute readings
         for z in OPERATIONAL_ZONES:
             for s, env in SENSOR_ENVELOPE.items():
                 nominal = env["nominal"]
                 span = env["max"] - nominal
-                # slow diurnal drift + tick noise
+                # slow diurnal drift + measurement noise
                 drift = math.sin(elapsed / 40 + self._phase[(z.id, s)]) * (span * 0.02)
                 noise = self._rng.gauss(0, span * 0.012)
                 event_push = contrib[z.id].get(s, 0.0) * span * 0.92
-                val = nominal + drift + noise + event_push
-                self.readings[z.id][s] = round(max(nominal * 0.6, val), 2)
-            # flame confidence (0-1) from fire signature
+                target = max(nominal * 0.6, nominal + drift + noise + event_push)
+                cur = self.readings[z.id].get(s, nominal)
+                self.readings[z.id][s] = round(cur + (target - cur) * alpha, 2)
+            # flame confidence (0-1) from fire signature — no lag, a flame
+            # detector either sees it or it doesn't
             self.readings[z.id]["fire"] = round(contrib[z.id].get("fire", 0.0), 3)
 
         return self.readings

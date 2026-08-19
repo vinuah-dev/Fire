@@ -90,10 +90,22 @@ def make_scene(zone_name: str, seed: int, t: float, det: Dict) -> np.ndarray:
         boxes.append({"x": fx - 46, "y": fy - 70, "w": 92, "h": 96,
                       "label": "fire", "conf": float(det.get("fire_conf", 0.88))})
 
-    # sensor grain
-    noise = np.random.randint(0, 16, (H, W, 1), np.uint8)
-    img = cv2.add(img, np.repeat(noise, 3, axis=2))
+    # sensor grain — cycled from a small pre-rolled bank; generating fresh
+    # noise for every frame of every feed is a surprising amount of CPU once
+    # several cameras are being watched at once
+    img = cv2.add(img, _grain())
     return img, boxes
+
+
+_GRAIN: List[np.ndarray] = []
+
+
+def _grain() -> np.ndarray:
+    if not _GRAIN:
+        for _ in range(8):
+            n = np.random.randint(0, 16, (H, W, 1), np.uint8)
+            _GRAIN.append(np.repeat(n, 3, axis=2))
+    return _GRAIN[int(time.time() * 12) % len(_GRAIN)]
 
 
 def draw_detections(img: np.ndarray, boxes: List[Dict], cam_label: str,

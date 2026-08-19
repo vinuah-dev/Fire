@@ -30,7 +30,11 @@ def operational_zone_ids() -> List[str]:
 
 
 class ZoneMapper:
-    """camera_id -> zone_id, with validation against the live plant layout."""
+    """camera_id -> zone_id, with validation against the live plant layout.
+
+    The mapping is many-to-one: several cameras may watch the same room, but a
+    camera only ever belongs to one room.
+    """
 
     def __init__(self, mapping: Dict[str, str] | None = None):
         self._map: Dict[str, str] = {}
@@ -48,10 +52,24 @@ class ZoneMapper:
         return self._map.get(camera_id)
 
     def camera_for(self, zone_id: str) -> str | None:
-        for cam, zid in self._map.items():
-            if zid == zone_id:
-                return cam
-        return None
+        """First camera watching a room (kept for callers that want just one)."""
+        cams = self.cameras_for(zone_id)
+        return cams[0] if cams else None
+
+    def cameras_for(self, zone_id: str) -> List[str]:
+        """Every camera watching a room.
+
+        A room can carry several cameras — a ward with a camera at each end, a
+        corridor covered from both directions — and all of them feed the same
+        room's hazard picture.
+        """
+        return [cam for cam, zid in self._map.items() if zid == zone_id]
+
+    def zone_camera_counts(self) -> Dict[str, int]:
+        out: Dict[str, int] = {}
+        for zid in self._map.values():
+            out[zid] = out.get(zid, 0) + 1
+        return out
 
     def as_dict(self) -> Dict[str, str]:
         return dict(self._map)

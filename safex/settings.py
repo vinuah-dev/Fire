@@ -16,11 +16,53 @@ PRODUCT_TAGLINE = "Industrial Safety Intelligence Platform"
 ORG_NAME = os.environ.get("SAFEX_ORG", "Meridian Heavy Industries — Plant 4")
 
 # ---------------------------------------------------------------------------
-# Simulation loop
+# Real-time loop
+#
+# The control loop runs far faster than once a second so a flame that appears
+# on a camera is reflected in the hazard field, the alerts and the evacuation
+# routing within a couple of hundred milliseconds. Sensor *physics* is
+# integrated with real elapsed time (dt), so the loop rate can change without
+# altering how an incident behaves.
 # ---------------------------------------------------------------------------
-TICK_SECONDS = 1.0          # cadence of the plant intelligence loop
-TELEMETRY_HISTORY = 120     # points of history kept per sensor (~2 min @1Hz)
+LOOP_SECONDS = 0.2          # engine control loop  (5 Hz)
+STREAM_SECONDS = 0.25       # websocket snapshot push (4 Hz)
+ANALYTICS_SECONDS = 1.0     # trend history / forecast cadence (1 Hz)
+TICK_SECONDS = LOOP_SECONDS  # legacy alias (used as the client's expectation)
+TELEMETRY_HISTORY = 120     # points of history kept per sensor
 INCIDENT_HISTORY = 200      # max incidents retained in memory
+
+# ---------------------------------------------------------------------------
+# Camera / computer-vision responsiveness
+# ---------------------------------------------------------------------------
+CAMERA_CAPTURE_FPS = 25       # frame grabbing target (video smoothness)
+DETECT_MIN_INTERVAL = 0.05    # floor on time between YOLO passes per camera
+PEOPLE_EVERY_N = 2            # run the person model every Nth detection pass
+FIRE_CONF_TRIGGER = 0.25      # confidence at which a flame is called
+FIRE_HOLD_SECONDS = 2.0       # keep a detection latched this long after it drops
+YOLO_IMGSZ_FIRE = 416         # smaller = faster; 416 keeps flame recall high
+YOLO_IMGSZ_PEOPLE = 320
+
+# --- smoke is deliberately harder to trigger than fire -----------------------
+# Smoke is the ambiguous one: grey, soft-edged and slow, which describes a wall,
+# a jumper, a face in dim light and plain sensor noise just as well as it
+# describes smoke. So a smoke alarm needs a confident model detection, has to
+# survive the sanity checks below, and has to persist — while a flame is still
+# called on the very first frame it appears in.
+SMOKE_CONF_TRIGGER = 0.55     # model confidence needed to even consider smoke
+SMOKE_PERSIST_HITS = 3        # accepted frames needed inside the window below
+SMOKE_PERSIST_WINDOW = 2.5    # seconds
+SKIN_MAX_IN_BOX = 0.12        # >12% skin-tone pixels ⇒ it's a person, not smoke
+PERSON_OVERLAP_VETO = 0.55    # box mostly inside a person ⇒ it's the person
+
+# --- egress / compliance monitoring ------------------------------------------
+# A blocked corridor is a static condition, so it is checked on a slow duty
+# cycle while the building is calm — the expensive part (YOLO) runs anyway for
+# flame detection, and re-deciding the same answer 20 times a second buys
+# nothing. The instant fire or smoke is involved it switches to every pass,
+# because the question stops being "is this a violation" and becomes "can
+# people still get out of here".
+EGRESS_IDLE_INTERVAL = 4.0     # seconds between corridor checks when calm
+EGRESS_ALERT_INTERVAL = 0.4    # ...and when something is burning
 
 # ---------------------------------------------------------------------------
 # Hazard scoring — fusion weights (must sum to ~1.0)
