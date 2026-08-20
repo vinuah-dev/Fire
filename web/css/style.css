@@ -175,7 +175,13 @@ select,input{font-family:var(--body)}
 .lg-swatch{width:10px;height:10px;border-radius:3px;box-shadow:0 0 7px currentColor}
 .legend .lg-route i{width:15px;height:0;border-top:2px dashed var(--accent)}
 .legend .lg-worker i{width:8px;height:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 7px var(--accent)}
-.floor-wrap{position:relative;flex:0 0 auto;height:min(52vh,460px);border-radius:12px;overflow:hidden;
+/* Rooms are positioned as percentages of this box, so the box's shape IS the
+   building's shape. A fixed height made the plan a tall square once it moved
+   into the narrower column, which stretched every room vertically. Driving the
+   height from the width instead keeps the proportions the plan was drawn with,
+   whatever the column is doing. */
+.floor-wrap{position:relative;flex:0 0 auto;aspect-ratio:5/3;height:auto;
+  max-height:min(52vh,460px);border-radius:12px;overflow:hidden;
   background:radial-gradient(120% 120% at 50% 0%,rgba(10,17,32,.5),rgba(4,6,12,.7));border:1px solid rgba(126,164,224,.1)}
 .floor{position:relative;z-index:2;display:grid;grid-template-columns:repeat(5,1fr);grid-template-rows:repeat(4,1fr);gap:9px;padding:12px;height:100%;width:100%}
 .fx-canvas{position:absolute;inset:0;width:100%;height:100%;z-index:3;pointer-events:none}
@@ -338,7 +344,11 @@ select,input{font-family:var(--body)}
 
 /* live camera strip (in dashboard, live mode) */
 .livecam-card .card-head .btn{padding:6px 12px}
-.livecam-strip{display:grid;grid-template-columns:repeat(3,1fr);gap:11px}
+/* The feeds sit in the wide column now. Four to a row keeps every camera on
+   screen at a size you can still read — this is the standing view of the whole
+   building, not just what you open when something is burning. */
+.livecam-strip{display:grid;grid-template-columns:repeat(4,1fr);gap:11px}
+@media(min-width:1600px){.livecam-strip{grid-template-columns:repeat(5,1fr)}}
 .livecam-mini{position:relative;border-radius:10px;overflow:hidden;border:1px solid var(--edge);background:#05070e;aspect-ratio:4/3}
 .livecam-mini.det-fire{border-color:var(--critical);box-shadow:0 0 20px -8px var(--critical)}
 .livecam-mini canvas,.livecam-mini img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}

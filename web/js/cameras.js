@@ -54,13 +54,18 @@
     return !!img.offsetParent;                      // strip tile
   }
   /* Lower number = gets a real stream first. A camera that is actually live,
-     or one that is seeing fire, is the one you must not watch stutter. */
+     or one that is seeing fire, is the one you must not watch stutter.
+
+     The strip is the operator's standing view — it is how you watch the whole
+     building on a quiet day, not just during an incident — so it outranks the
+     thumbnails on the plan. Those stay useful at poll rate: they answer "which
+     room is this" at a glance, while the strip is what you actually watch. */
   function priorityOf(img, f){
     const c = cams.find(x => x.id === f.camId) || {};
     let p = img.closest('.drawer') ? 0            // the zone you opened
           : img.closest('.cam-modal') ? 10        // the monitor wall
-          : img.closest('.floor-plan') ? 5        // in the room, on the plan
-          : 20;                                   // the always-on strip
+          : img.closest('.floor-plan') ? 20       // in the room, on the plan
+          : 5;                                    // the always-on strip
     if(c.fire || c.smoke) p -= 6;                 // something is happening here
     if(c.status === 'live') p -= 3;               // a real camera, not a demo
     if(c.source_type === 'browser') p -= 4;       // the operator's own camera

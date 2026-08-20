@@ -80,6 +80,27 @@
   <section class="col col-left">
     <div class="kpis" id="kpis"></div>
 
+    <div class="card livecam-card reveal">
+      <div class="card-head"><h2><span class="hicon">◉</span> Live Camera Feeds</h2>
+        <button class="btn btn-ghost" id="camExpandBtn">Expand ⤢</button></div>
+      <div class="livecam-strip" id="livecamStrip"></div>
+    </div>
+
+    <div class="row2">
+      <div class="card reveal">
+        <div class="card-head"><h2><span class="hicon">〜</span> Plant Hazard Trend</h2>
+          <span class="mono muted" id="trendNow">—</span></div>
+        <div class="chart-wrap"><canvas id="trendChart"></canvas></div>
+      </div>
+      <div class="card reveal">
+        <div class="card-head"><h2><span class="hicon">⟡</span> Predictive Risk</h2>
+          <span class="pill pill-accent">FORECAST</span></div>
+        <div id="watchlist" class="watchlist"></div>
+      </div>
+    </div>
+  </section>
+
+  <aside class="col col-right">
     <div class="card floor-card reveal">
       <div class="card-head">
         <h2><span class="hicon">▚</span> <span id="floorTitle">Ground Floor</span> · Live Hazard Schematic</h2>
@@ -111,27 +132,6 @@
           <input type="checkbox" id="planFeeds" checked><span>CAMERAS ON PLAN</span>
         </label>
       </div>
-    </div>
-
-    <div class="row2">
-      <div class="card reveal">
-        <div class="card-head"><h2><span class="hicon">〜</span> Plant Hazard Trend</h2>
-          <span class="mono muted" id="trendNow">—</span></div>
-        <div class="chart-wrap"><canvas id="trendChart"></canvas></div>
-      </div>
-      <div class="card reveal">
-        <div class="card-head"><h2><span class="hicon">⟡</span> Predictive Risk</h2>
-          <span class="pill pill-accent">FORECAST</span></div>
-        <div id="watchlist" class="watchlist"></div>
-      </div>
-    </div>
-  </section>
-
-  <aside class="col col-right">
-    <div class="card livecam-card reveal">
-      <div class="card-head"><h2><span class="hicon">◉</span> Live Camera Feeds</h2>
-        <button class="btn btn-ghost" id="camExpandBtn">Expand ⤢</button></div>
-      <div class="livecam-strip" id="livecamStrip"></div>
     </div>
 
     <div class="card compliance-card reveal">
