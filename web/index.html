@@ -68,6 +68,7 @@
     </div>
     <button class="btn" id="camMonitorBtn" style="padding:7px 13px">◱ Cameras</button>
     <button class="btn" id="siteEditorBtn" style="padding:7px 13px" title="Add floors, draw rooms, place fire-safety assets">⌂ Site</button>
+    <div class="stat-chip vision" id="visionChip" title="Detection model status"><span class="sc-dot"></span><span id="visionText">vision</span></div>
     <div class="stat-chip sys" id="sysStatus"><span class="sc-dot"></span><span>NOMINAL</span></div>
     <div class="stat-chip conn" id="conn"><span class="sc-dot"></span><span id="connText">linking</span></div>
     <div class="clock" id="clock">--:--:--</div>
@@ -105,6 +106,9 @@
         <span class="mono" id="floorHint">◄ SELECT ZONE TO INSPECT · USE SCENARIO CONSOLE TO INJECT EVENTS ►</span>
         <label class="follow-toggle" title="Jump to whichever level is in trouble">
           <input type="checkbox" id="followHazard" checked><span>AUTO-FOLLOW HAZARD</span>
+        </label>
+        <label class="follow-toggle" title="Show each camera's live view inside the room it watches">
+          <input type="checkbox" id="planFeeds" checked><span>CAMERAS ON PLAN</span>
         </label>
       </div>
     </div>

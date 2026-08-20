@@ -41,6 +41,10 @@ FIRE_CONF_TRIGGER = 0.25      # confidence at which a flame is called
 FIRE_HOLD_SECONDS = 2.0       # keep a detection latched this long after it drops
 YOLO_IMGSZ_FIRE = 416         # smaller = faster; 416 keeps flame recall high
 YOLO_IMGSZ_PEOPLE = 320
+# Slightly below the usual 0.3: in a ward, missing a patient matters more than
+# briefly over-counting one, and occupancy only amplifies the hazard score —
+# it never raises an alarm on its own.
+PERSON_CONF = 0.25
 
 # --- smoke is deliberately harder to trigger than fire -----------------------
 # Smoke is the ambiguous one: grey, soft-edged and slow, which describes a wall,

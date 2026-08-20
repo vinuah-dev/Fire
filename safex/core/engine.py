@@ -33,6 +33,15 @@ from .evacuation import plan_evacuation
 from .hazard_engine import HazardEngine
 from .incident import IncidentManager
 
+def _vision_status() -> dict:
+    """Whether the detection models are actually ready yet."""
+    try:
+        from ..vision.detectors import vision_status
+        return vision_status()
+    except Exception:
+        return {"status": "unavailable", "detail": "", "seconds": 0.0}
+
+
 def ZONE_MAP_LOCAL():
     from ..sensors.plant_layout import ZONE_MAP
     return ZONE_MAP
@@ -294,7 +303,8 @@ class PlantEngine:
                      "org": ORG_NAME, "version": __version__,
                      "tick": self._tick_count, "ts": time.time(),
                      "rev": self._rev, "mode": self.mode,
-                     "cv_active": bool(self.cv_flame or self.cv_people or self.cv_smoke)},
+                     "cv_active": bool(self.cv_flame or self.cv_people or self.cv_smoke),
+                     "vision": _vision_status()},
             "plant": plant,
             "zones": [self._zone_view(zr, readings[zr.zone_id]) for zr in zone_risks],
             "cameras": self._cameras.summaries() if self._cameras else [],

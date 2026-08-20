@@ -59,6 +59,7 @@
     const c = cams.find(x => x.id === f.camId) || {};
     let p = img.closest('.drawer') ? 0            // the zone you opened
           : img.closest('.cam-modal') ? 10        // the monitor wall
+          : img.closest('.floor-plan') ? 5        // in the room, on the plan
           : 20;                                   // the always-on strip
     if(c.fire || c.smoke) p -= 6;                 // something is happening here
     if(c.status === 'live') p -= 3;               // a real camera, not a demo
@@ -425,7 +426,16 @@
       }
     });
   }
-  window.SAFEX_CAM = { mountFeeds };
+  /* The floor map puts a live feed inside the room it belongs to. It shares
+     this feed manager rather than opening its own connections, because the
+     browser's six-connection limit is a whole-page budget — two modules each
+     "just opening a few streams" is exactly how a page runs out. */
+  window.SAFEX_CAM = {
+    mountFeeds,
+    attach: (img, camId) => startFeed(img, camId),
+    detach: (img) => detach(img),
+    cameraFor: (roomId) => cams.find(c => c.zone_id === roomId),
+  };
 
   function openModal(){ modal.classList.add('on'); rebalance(); }
   function closeModal(){ modal.classList.remove('on'); rebalance(); }

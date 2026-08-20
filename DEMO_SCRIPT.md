@@ -8,8 +8,13 @@ camera. Keep this open on a second screen or printed.
 > python run.py --host 0.0.0.0
 > ```
 > Dashboard at http://127.0.0.1:8000 — from a phone or another laptop on the
-> same network, `http://<your-laptop-ip>:8000`. Give it ~3 seconds to boot
-> green. **Volume on** — the spoken alerts land well.
+> same network, `http://<your-laptop-ip>:8000`. The page is up in ~3 seconds,
+> but **the detection models take longer to load** — about 15 s on a warm
+> machine, up to 40 s on the first run after a reboot. The header chip tells you
+> exactly where it is: `VISION LOADING 12s` → `VISION READY`. **Do not start
+> demoing until it reads READY** — until then a camera shows video but detects
+> nothing. So start the server a minute before you are called in, not as they
+> sit down. **Volume on** — the spoken alerts land well.
 >
 > On a venue network `--host 0.0.0.0` puts the dashboard on that whole network.
 > Fine for a demo; use plain `python run.py` anywhere it matters.
@@ -169,5 +174,5 @@ Point at the green banner.
 |---|---|
 | Phone camera won't connect | Switch to laptop webcam (source `0`), or use the **⚡ Fire** demo button and say so |
 | Tile shows OFFLINE | The tile prints the reason — read it out; it is honest behaviour, not a crash |
-| Everything is wedged | `Ctrl+C`, `python run.py --host 0.0.0.0`, back up in ~15 seconds; state rebuilds itself |
+| Everything is wedged | `Ctrl+C`, `python run.py --host 0.0.0.0`; page back in ~3 s, wait for **VISION READY** (~15 s) before detecting again — state rebuilds itself |
 | Laptop dies | Play the recorded video — keep it **downloaded**, not streaming |

@@ -102,7 +102,7 @@ import cv2 as _cv2
 import numpy as _np
 
 from ..settings import (FIRE_CONF_TRIGGER, PERSON_OVERLAP_VETO,
-                        SKIN_MAX_IN_BOX, SMOKE_CONF_TRIGGER,
+                        PERSON_CONF, SKIN_MAX_IN_BOX, SMOKE_CONF_TRIGGER,
                         SMOKE_PERSIST_HITS, SMOKE_PERSIST_WINDOW,
                         YOLO_IMGSZ_FIRE, YOLO_IMGSZ_PEOPLE)
 
@@ -238,23 +238,33 @@ class Detector:
 
     # --- people (yolov8n) ---
     def _people(self, frame):
+        """Count people, with filters that suit a hospital rather than a plant.
+
+        The original filters assumed everyone is upright and mid-frame, and
+        threw away any box wider than it is tall. In a hospital that rejects
+        exactly the people who matter most: a patient lying on a bed or a
+        trolley is far wider than tall, somebody sitting close to the camera is
+        roughly square, and a person walking into shot is at the edge of the
+        frame. Only genuinely absurd boxes are dropped now.
+        """
         boxes = []
         h_frame, w_frame = frame.shape[:2]
         results = self.people_model.predict(frame, imgsz=YOLO_IMGSZ_PEOPLE,
-                                            conf=0.3, classes=[0], verbose=False)
+                                            conf=PERSON_CONF, classes=[0],
+                                            verbose=False)
         for r in results:
             for box in r.boxes:
                 x1, y1, x2, y2 = map(int, box.xyxy[0])
                 w, h = x2 - x1, y2 - y1
-                if h < 40 or w < 20 or w * h < 2000:
-                    continue
+                if h < 26 or w < 16 or w * h < 1100:
+                    continue                      # too small to be a person here
                 ar = h / max(w, 1)
-                if ar < 0.8 or ar > 3.5:
-                    continue
+                if ar < 0.25 or ar > 5.0:
+                    continue                      # a sliver or a letterbox, not a body
                 cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
-                if not (0.05 * w_frame < cx < 0.95 * w_frame):
+                if not (0.01 * w_frame < cx < 0.99 * w_frame):
                     continue
-                if not (0.05 * h_frame < cy < 0.98 * h_frame):
+                if not (0.01 * h_frame < cy < 0.99 * h_frame):
                     continue
                 boxes.append({"x": x1, "y": y1, "w": w, "h": h,
                               "label": "person", "conf": float(box.conf[0])})
@@ -333,14 +343,39 @@ class Detector:
 _DETECTOR = None
 _DETECTOR_LOCK = __import__("threading").Lock()
 
+# Loading torch and the two models takes tens of seconds on a cold start, and
+# it happens on a background thread so the dashboard is up immediately. That
+# gap is invisible unless it is reported: a camera added during it looks
+# perfectly healthy and simply never detects anything, which is the worst
+# possible way to find out.
+VISION_STATE = {"status": "idle", "detail": "", "since": 0.0, "seconds": 0.0}
+
+
+def vision_status() -> dict:
+    import time as _t
+    st = dict(VISION_STATE)
+    if st["status"] == "loading" and st["since"]:
+        st["seconds"] = round(_t.time() - st["since"], 1)
+    return st
+
 
 def get_detector():
     """Singleton real detector (lazy — only when a live camera opens)."""
     global _DETECTOR
+    import time as _t
     with _DETECTOR_LOCK:
         if _DETECTOR is None:
-            _DETECTOR = Detector()
-            _DETECTOR.warmup()
+            VISION_STATE.update(status="loading", since=_t.time(),
+                                detail="loading torch and the detection models")
+            try:
+                _DETECTOR = Detector()
+                _DETECTOR.warmup()
+            except Exception as e:
+                VISION_STATE.update(status="failed", detail=str(e)[:120])
+                raise
+            VISION_STATE.update(
+                status="ready", detail="fire, smoke and person detection live",
+                seconds=round(_t.time() - VISION_STATE["since"], 1))
     return _DETECTOR
 
 

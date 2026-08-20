@@ -819,3 +819,23 @@ select,input{font-family:var(--body)}
 .act-boundary{margin-top:9px;font-family:var(--mono);font-size:8.5px;line-height:1.6;
   color:var(--mut2);padding:7px 9px;border-radius:7px;background:rgba(255,203,82,.05);
   border:1px solid rgba(255,203,82,.16)}
+
+/* live camera view inside the room it watches, on the floor plan */
+.z-feed-wrap{position:absolute;inset:0;border-radius:9px;overflow:hidden;z-index:0;
+  opacity:0;transition:opacity .5s}
+.zone.has-feed .z-feed-wrap{opacity:.42}
+.z-feed{width:100%;height:100%;object-fit:cover;display:block;filter:saturate(.7)}
+/* the score and name still have to be readable over live video */
+.zone.has-feed .z-name,.zone.has-feed .z-score{text-shadow:0 1px 6px #000,0 0 14px #000}
+.zone.has-feed .z-fill{opacity:.2}
+.zone.has-feed.band-CRITICAL .z-feed-wrap{opacity:.62}
+.zone.has-feed .z-cam{text-shadow:0 0 8px #000}
+
+/* detection-model readiness */
+.stat-chip.vision .sc-dot{background:var(--mut2)}
+.stat-chip.vision.ready .sc-dot{background:var(--normal);box-shadow:0 0 9px var(--normal)}
+.stat-chip.vision.ready{color:var(--normal)}
+.stat-chip.vision.loading .sc-dot{background:var(--elevated);animation:blink 1s infinite}
+.stat-chip.vision.loading{color:var(--elevated)}
+.stat-chip.vision.failed .sc-dot{background:var(--critical)}
+.stat-chip.vision.failed{color:var(--critical)}

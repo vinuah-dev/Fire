@@ -47,6 +47,37 @@
     bandEl.style.color = p.color;
   }
 
+  /* ---- detection-model readiness ----------------------------------------
+     Loading torch and the models takes tens of seconds on a cold start, and it
+     runs in the background so the dashboard is usable immediately. Without
+     this chip that gap is invisible: a camera added during it looks perfectly
+     healthy and simply never detects anything.
+  --------------------------------------------------------------------- */
+  function renderVision(meta){
+    const chip = document.getElementById('visionChip');
+    const txt = document.getElementById('visionText');
+    if(!chip || !txt) return;
+    const v = (meta && meta.vision) || {status:'idle'};
+    chip.classList.remove('ready','loading','failed');
+    if(v.status === 'ready'){
+      chip.classList.add('ready');
+      txt.textContent = 'VISION READY';
+      chip.title = v.detail || 'Detection models loaded';
+    } else if(v.status === 'loading'){
+      chip.classList.add('loading');
+      txt.textContent = `VISION LOADING ${Math.round(v.seconds||0)}s`;
+      chip.title = 'Detection models are still loading — a camera added now '
+                 + 'will show video but will not detect yet.';
+    } else if(v.status === 'failed'){
+      chip.classList.add('failed');
+      txt.textContent = 'VISION FAILED';
+      chip.title = v.detail || 'Detection models could not be loaded';
+    } else {
+      txt.textContent = 'VISION IDLE';
+      chip.title = 'Models load when the first camera needs them';
+    }
+  }
+
   /* ---- sys status chip + mode reflect ---- */
   function renderStatus(state){
     const p=state.plant, sys=document.getElementById('sysStatus');
@@ -311,7 +342,7 @@ Proceed?`)) return;
   });
 
   SAFEX.on(s=>{
-    renderStatus(s); renderGauge(s.plant); renderKpis(s.kpis);
+    renderStatus(s); renderVision(s.meta); renderGauge(s.plant); renderKpis(s.kpis);
     renderCompliance(s.compliance); renderActions(s.actions);
     renderTrend(s.plant_history||[], s.plant);
     renderWatchlist(s.watchlist); renderAlerts(s.alerts, s.new_alerts); renderIncidents(s.incidents);

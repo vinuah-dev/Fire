@@ -89,7 +89,8 @@
           cell.className = 'zone' + (z.critical ? ' critical-asset' : '');
           cell.dataset.zone = z.id;
           cell.innerHTML =
-            `<div class="z-fill"></div><div class="z-id">${z.id}</div>
+            `<div class="z-feed-wrap"><img class="z-feed" alt=""></div>
+             <div class="z-fill"></div><div class="z-id">${z.id}</div>
              <div class="z-cam"></div>
              <div><div class="z-name">${z.name}</div><div class="z-cat">${z.category}</div></div>
              <div class="z-bottom"><div class="z-score">0</div>
@@ -122,6 +123,7 @@
     buildTabs();
     built = true;
     remeasure();
+    setTimeout(syncFeeds, 300);
   }
 
   /* ---------- floor tabs ---------- */
@@ -148,6 +150,7 @@
     const f = floorMeta(id);
     if(f && titleEl) titleEl.textContent = f.name;
     remeasure();
+    syncFeeds();
   }
   window.SAFEX_setFloor = setFloor;
 
@@ -511,6 +514,42 @@
     drawerInner.querySelector('.dw-close').addEventListener('click', closeDrawer);
     if(window.SAFEX_CAM) window.SAFEX_CAM.mountFeeds();
   }
+
+  /* ---------- live camera feed inside the room it watches ---------------
+     A room with a camera shows what that camera sees, in place on the plan.
+     Only the floor being looked at is mounted — the others are display:none,
+     so their feeds idle automatically and cost nothing. */
+  let feedsOn = true;
+  // Below this the tile is a sliver — a video in it is unreadable, and it would
+  // still hold one of the browser's six connections. Such rooms keep the camera
+  // dot and the room colour; the feed itself goes to the strip instead.
+  const MIN_FEED_PX = 34;
+  function syncFeeds(){
+    if(!built || !window.SAFEX_CAM) return;
+    stackEl.querySelectorAll('.floor-plan').forEach(plan => {
+      const active = plan.classList.contains('on') && feedsOn;
+      plan.querySelectorAll('[data-zone]').forEach(cell => {
+        const img = cell.querySelector('.z-feed');
+        if(!img) return;
+        const cam = window.SAFEX_CAM.cameraFor(cell.dataset.zone);
+        const box = active ? cell.getBoundingClientRect() : null;
+        const roomy = !!box && box.height >= MIN_FEED_PX && box.width >= MIN_FEED_PX;
+        if(active && cam && roomy){
+          cell.classList.add('has-feed');
+          window.SAFEX_CAM.attach(img, cam.id);
+        } else {
+          cell.classList.remove('has-feed');
+          window.SAFEX_CAM.detach(img);
+        }
+      });
+    });
+  }
+  const feedToggle = document.getElementById('planFeeds');
+  feedToggle?.addEventListener('change', e => {
+    feedsOn = e.target.checked;
+    syncFeeds();
+  });
+  setInterval(syncFeeds, 1500);
 
   /* expose helpers for the other modules */
   window.SAFEX_FLOOR = {
