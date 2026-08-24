@@ -58,6 +58,22 @@ SMOKE_PERSIST_WINDOW = 2.5    # seconds
 SKIN_MAX_IN_BOX = 0.12        # >12% skin-tone pixels ⇒ it's a person, not smoke
 PERSON_OVERLAP_VETO = 0.55    # box mostly inside a person ⇒ it's the person
 
+# --- fog / steam discrimination ---------------------------------------------
+# best.pt calls anything grey and soft-edged "smoke", which is also a fair
+# description of kitchen steam, an autoclave venting, a shower door opening and
+# condensation on the dome. A second model (safex/vision/fogsmoke) scores the
+# region on the optics that actually differ — smoke absorbs and is warm-tinted
+# and unevenly thick, water scatters and is bright and uniform.
+#
+# It is wired asymmetrically on purpose. On the held-out split it recalls 95.4%
+# of real smoke, so roughly one smoke region in twenty is called water — which
+# is a fine error to make when you are only *slowing* an alarm and an unforgiven
+# one if you cancel it. So a confident "this is water" drops the box, a merely
+# doubtful one only removes the early-confirmation shortcut, and if flame is
+# visible anywhere in the frame the check is skipped entirely.
+FOG_VETO_BELOW = 0.20         # p(smoke) under this ⇒ discard: it is water
+FOG_STRICT_BELOW = 0.50       # under this ⇒ keep, but make it persist the full count
+
 # --- egress / compliance monitoring ------------------------------------------
 # A blocked corridor is a static condition, so it is checked on a slow duty
 # cycle while the building is calm — the expensive part (YOLO) runs anyway for

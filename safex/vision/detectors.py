@@ -101,10 +101,12 @@ from collections import deque as _deque
 import cv2 as _cv2
 import numpy as _np
 
-from ..settings import (FIRE_CONF_TRIGGER, PERSON_OVERLAP_VETO,
+from ..settings import (FIRE_CONF_TRIGGER, FOG_STRICT_BELOW, FOG_VETO_BELOW,
+                        PERSON_OVERLAP_VETO,
                         PERSON_CONF, SKIN_MAX_IN_BOX, SMOKE_CONF_TRIGGER,
                         SMOKE_PERSIST_HITS, SMOKE_PERSIST_WINDOW,
                         YOLO_IMGSZ_FIRE, YOLO_IMGSZ_PEOPLE)
+from .fogsmoke import classifier as _fogsmoke
 
 
 class DetectContext:
@@ -293,9 +295,15 @@ class Detector:
         ycrcb = _cv2.cvtColor(frame, _cv2.COLOR_BGR2YCrCb)
         hint = self._smoke_texture_hint(frame, ctx)
 
+        # Flame anywhere in the frame settles the question — haze next to a fire
+        # is smoke, and no amount of optics should be allowed to argue otherwise.
+        flame_present = any(b["label"] == "fire" and b["conf"] >= FIRE_CONF_TRIGGER
+                            for b in raw_boxes)
+
         # ---- sanity-check every candidate box against the person picture ----
         fire_boxes, smoke_boxes = [], []
         fire_conf, smoke_conf = 0.0, 0.0
+        water_like = False           # something hazy, but it looked like steam
         for b in raw_boxes:
             skin = _skin_fraction(ycrcb, b)
             on_person = _overlap_with_people(b, pboxes)
@@ -306,6 +314,19 @@ class Detector:
                     continue
                 if skin > SKIN_MAX_IN_BOX or on_person > PERSON_OVERLAP_VETO:
                     continue
+                # ---- is this a fire product, or a water one? ----------------
+                if not flame_present:
+                    p = _fogsmoke.predict(frame, (b["x1"], b["y1"], b["x2"], b["y2"]))
+                    if p is not None:
+                        b["smoke_p"] = round(p, 3)
+                        if p < FOG_VETO_BELOW:
+                            # confidently steam, fog or a hazed-over lens
+                            water_like = True
+                            continue
+                        if p < FOG_STRICT_BELOW:
+                            # not sure — keep it, but it has to earn confirmation
+                            # the slow way rather than on corroborating haze
+                            b["needs_full_persist"] = True
                 smoke_boxes.append(b)
                 smoke_conf = max(smoke_conf, b["conf"])
             else:
@@ -322,8 +343,12 @@ class Detector:
         smoke = False
         if smoke_boxes:
             ctx.smoke_hits.append(now)
-            # corroborating haze in the wider scene lets it confirm sooner
-            needed = max(2, SMOKE_PERSIST_HITS - (1 if hint > 0.4 else 0))
+            # corroborating haze in the wider scene lets it confirm sooner —
+            # unless the fog model was unconvinced, in which case the haze it
+            # would be corroborating with is exactly what is in doubt
+            doubted = any(b.get("needs_full_persist") for b in smoke_boxes)
+            early = hint > 0.4 and not doubted
+            needed = max(2, SMOKE_PERSIST_HITS - (1 if early else 0))
             recent = [t for t in ctx.smoke_hits if now - t <= SMOKE_PERSIST_WINDOW]
             smoke = len(recent) >= needed
             if smoke and hint > 0.4:
@@ -337,6 +362,11 @@ class Detector:
             "smoke": smoke, "smoke_conf": round(smoke_conf if smoke else 0.0, 2),
             "people": people,
         }
+        # Say when something hazy was seen and deliberately not called smoke.
+        # A quiet suppression is indistinguishable from a blind camera, and the
+        # operator is entitled to know which one they are looking at.
+        if water_like and not smoke:
+            summary["water_vapour"] = True
         return boxes, summary
 
 
@@ -356,6 +386,11 @@ def vision_status() -> dict:
     st = dict(VISION_STATE)
     if st["status"] == "loading" and st["since"]:
         st["seconds"] = round(_t.time() - st["since"], 1)
+    # The fog/steam model is optional. Report it either way — running without
+    # it is a legitimate state, but silently running without it is not.
+    fs = _fogsmoke.status()
+    st["fogsmoke"] = {"status": fs["status"], "detail": fs["detail"],
+                      "metrics": fs.get("metrics")}
     return st
 
 

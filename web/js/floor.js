@@ -147,6 +147,14 @@
       p.classList.toggle('on', +p.dataset.floor === id));
     tabsEl.querySelectorAll('.ftab').forEach(b =>
       b.classList.toggle('on', +b.dataset.floor === id));
+    // The tab row scrolls sideways when the levels do not all fit. Auto-follow
+    // can switch to a floor whose tab is off to one side, so bring it into
+    // view — otherwise the operator is looking at a level the tab strip still
+    // shows as somewhere else.
+    const activeTab = tabsEl.querySelector('.ftab.on');
+    if(activeTab && tabsEl.scrollWidth > tabsEl.clientWidth + 1){
+      activeTab.scrollIntoView({behavior:'smooth', block:'nearest', inline:'nearest'});
+    }
     const f = floorMeta(id);
     if(f && titleEl) titleEl.textContent = f.name;
     remeasure();

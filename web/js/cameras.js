@@ -205,6 +205,8 @@
                 title="${c.calibrated?'Recalibrate this camera to the floor plan'
                                      :'Map this camera to the floor plan'}">⊹</button>
               <button class="btn" data-trigger="${c.id}" style="padding:6px 11px;font-size:11px">⚡ Fire</button>
+              <button class="btn" data-smoke="${c.id}" style="padding:6px 9px;font-size:11px"
+                title="Simulate this camera seeing smoke without flame">💨</button>
               ${c.obstruction !== undefined && c.obstruction !== null || c.watches_egress
                 ? `<button class="btn" data-block="${c.id}" style="padding:6px 9px;font-size:11px"
                      title="Simulate a blocked escape route">⛔</button>` : ''}
@@ -257,6 +259,7 @@
 
     grid.querySelectorAll('img').forEach(img => startFeed(img, img.dataset.camId));
     grid.querySelectorAll('[data-trigger]').forEach(b => b.addEventListener('click', () => triggerCam(b.dataset.trigger)));
+    grid.querySelectorAll('[data-smoke]').forEach(b => b.addEventListener('click', () => smokeCam(b.dataset.smoke)));
     grid.querySelectorAll('[data-cal-cam]').forEach(b => b.addEventListener('click', () => {
       const c = cams.find(x => x.id === b.dataset.calCam);
       if(c && window.SAFEX_CALIBRATE) window.SAFEX_CALIBRATE(c);
@@ -372,6 +375,19 @@
         btn.dataset.firing = firing ? '1' : '';
         // the demo trigger only makes sense for feeds that aren't really live
         btn.style.display = c.status === 'live' ? 'none' : '';
+        const sbtn = tile.querySelector('[data-smoke]');
+        if(sbtn){
+          // smoke without flame is its own case — it is what a smouldering
+          // fire looks like first, and it is the one the scenario console
+          // cannot reach in Live mode
+          const smoking = c.smoke && !c.fire;
+          sbtn.textContent = smoking ? '○' : '💨';
+          sbtn.title = smoking ? 'Clear the simulated smoke'
+                               : 'Simulate this camera seeing smoke without flame';
+          sbtn.classList.toggle('on', !!smoking);
+          sbtn.dataset.smoking = smoking ? '1' : '';
+          sbtn.style.display = c.status === 'live' ? 'none' : '';
+        }
       }
     });
     if(sub) sub.textContent = modeLive
@@ -409,6 +425,14 @@
       if(src !== 'synthetic') SAFEX.toast('Connecting to source…', '◉');
       sig='';
     } else SAFEX.toast(r.error || 'Add failed', '⚠');
+  }
+
+  async function smokeCam(id){
+    const b = grid.querySelector(`.cam-tile[data-cam="${id}"] [data-smoke]`);
+    const smoking = b && b.dataset.smoking === '1';
+    if(SAFEX.mode() !== 'live') SAFEX.toast('Tip: switch to ◉ LIVE CAM so detections drive hazards','◉');
+    await SAFEX.post(`/api/camera/${id}/trigger`, {kind: smoking ? 'clear' : 'smoke'});
+    SAFEX.toast(smoking ? 'Smoke cleared' : `💨 Smoke detected on ${id}`, smoking ? '○' : '💨');
   }
 
   async function triggerCam(id){
