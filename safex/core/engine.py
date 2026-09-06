@@ -52,6 +52,28 @@ _HAZARD_OF_SENSOR = {"gas": "gas", "temperature": "temperature",
                      "smoke": "smoke", "vibration": "vibration", "fire": "fire"}
 
 
+def _org_name() -> str:
+    """Whose building this is.
+
+    The loaded site document carries its own name — a hospital site says so —
+    and that is what should appear over the dashboard and on every report.
+    ORG_NAME from settings is the fallback for a site that never set one, and
+    the SAFEX_ORG environment variable still overrides both.
+    """
+    import os
+    env = os.environ.get("SAFEX_ORG")
+    if env:
+        return env
+    try:
+        from ..site import site_store
+        org = (site_store.site.org or "").strip()
+        if org:
+            return org
+    except Exception:
+        pass
+    return ORG_NAME
+
+
 class PlantEngine:
     def __init__(self):
         self._lock = threading.RLock()
@@ -300,7 +322,7 @@ class PlantEngine:
         self._rev += 1
         self._last_snapshot = {
             "meta": {"product": PRODUCT_NAME, "tagline": PRODUCT_TAGLINE,
-                     "org": ORG_NAME, "version": __version__,
+                     "org": _org_name(), "version": __version__,
                      "tick": self._tick_count, "ts": time.time(),
                      "rev": self._rev, "mode": self.mode,
                      "cv_active": bool(self.cv_flame or self.cv_people or self.cv_smoke),
@@ -484,7 +506,7 @@ class PlantEngine:
     def build_report(self, incident_id: str):
         with self._lock:
             ctx = {"plant": self._last_snapshot.get("plant"),
-                   "org": ORG_NAME,
+                   "org": _org_name(),
                    "kpis": self._last_snapshot.get("kpis")}
             return self.incidents.build_report(incident_id, ctx)
 
