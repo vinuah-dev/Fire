@@ -1,0 +1,183 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1440" viewBox="0 0 1600 1440" font-family="Arial, Helvetica, sans-serif">
+<style>
+  .bt   { font-size: 19px; font-weight: bold; fill: #1F2937; letter-spacing: .4px; }
+  .bs   { font-size: 12.5px; fill: #6B7280; }
+  .t    { font-size: 17px; font-weight: bold; }
+  .s    { font-size: 12.5px; }
+  .h1   { font-size: 34px; font-weight: bold; fill: #0F172A; }
+  .h2   { font-size: 15.5px; fill: #64748B; }
+  .foot { font-size: 13px; fill: #64748B; }
+  .arr  { stroke: #94A3B8; stroke-width: 2; fill: none; }
+</style>
+<defs>
+  <marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M2 1L8 5L2 9" fill="none" stroke="#94A3B8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  </marker>
+</defs>
+
+<rect width="1600" height="1440" fill="#FFFFFF"/>
+
+<text class="h1" x="120" y="58">SAFEX AI — CCTV Fire-Safety Compliance Pipeline</text>
+<text class="h2" x="120" y="84">From a camera frame to an alarm, an evacuation route and an audit record. All inference on CPU — no GPU, no cloud.</text>
+<line x1="120" y1="100" x2="1520" y2="100" stroke="#E2E8F0" stroke-width="1.5"/>
+
+<!-- ============ 1 · INPUT ============ -->
+<rect x="120" y="122" width="1400" height="130" rx="10" fill="#F8FAFC" stroke="#E2E8F0"/>
+<text class="bt" x="142" y="180">INPUT</text>
+<text class="bs" x="142" y="202">Any feed, one</text>
+<text class="bs" x="142" y="220">interface</text>
+<g fill="#E8EDF2" stroke="#94A3B8">
+  <rect x="330" y="144" width="279" height="86" rx="6"/><rect x="633" y="144" width="279" height="86" rx="6"/>
+  <rect x="936" y="144" width="279" height="86" rx="6"/><rect x="1239" y="144" width="279" height="86" rx="6"/>
+</g>
+<g fill="#334155" text-anchor="middle">
+  <text class="t" x="470" y="182">IP / RTSP Camera</text><text class="t" x="773" y="182">USB Webcam</text>
+  <text class="t" x="1076" y="182">Browser Camera</text><text class="t" x="1379" y="182">Synthetic Feed</text>
+</g>
+<g fill="#64748B" text-anchor="middle">
+  <text class="s" x="470" y="204">network CCTV, phone as cam</text><text class="s" x="773" y="204">OpenCV VideoCapture</text>
+  <text class="s" x="1076" y="204">getUserMedia over WebSocket</text><text class="s" x="1379" y="204">demo mode, no hardware</text>
+</g>
+<path class="arr" d="M470 230 V264 H520 V288" marker-end="url(#a)"/>
+<path class="arr" d="M773 230 V264 H520"/><path class="arr" d="M1076 230 V264 H520"/><path class="arr" d="M1379 230 V264 H520"/>
+
+<!-- ============ 2 · FRAME ============ -->
+<rect x="120" y="288" width="1400" height="130" rx="10" fill="#F5F9FE" stroke="#DBEAFE"/>
+<text class="bt" x="142" y="346">FRAME</text>
+<text class="bs" x="142" y="368">Two threads</text>
+<text class="bs" x="142" y="386">per camera</text>
+<g fill="#E6F1FB" stroke="#60A5FA">
+  <rect x="330" y="310" width="380" height="86" rx="6"/><rect x="735" y="310" width="380" height="86" rx="6"/>
+  <rect x="1140" y="310" width="380" height="86" rx="6"/>
+</g>
+<g fill="#0C447C" text-anchor="middle">
+  <text class="t" x="520" y="348">Capture Thread</text><text class="t" x="925" y="348">Latest-Frame Buffer</text><text class="t" x="1330" y="348">Detect Thread</text>
+</g>
+<g fill="#1D4E89" text-anchor="middle">
+  <text class="s" x="520" y="370">grabs at 25 FPS, MJPG FOURCC</text><text class="s" x="925" y="370">single slot, always overwritten</text>
+  <text class="s" x="1330" y="370">takes the newest, skips the backlog</text>
+</g>
+<line class="arr" x1="710" y1="353" x2="735" y2="353" marker-end="url(#a)"/>
+<line class="arr" x1="1115" y1="353" x2="1140" y2="353" marker-end="url(#a)"/>
+<path class="arr" d="M1330 396 V430 H622 V454" marker-end="url(#a)"/>
+<path class="arr" d="M1330 396 V430 H1229 V454" marker-end="url(#a)"/>
+
+<!-- ============ 3 · INFERENCE ============ -->
+<rect x="120" y="454" width="1400" height="130" rx="10" fill="#FAF8FF" stroke="#E9D5FF"/>
+<text class="bt" x="142" y="512">INFERENCE</text>
+<text class="bs" x="142" y="534">YOLOv8 nano</text>
+<text class="bs" x="142" y="552">ultralytics 8.4.24</text>
+<g fill="#EDE9FE" stroke="#A78BFA">
+  <rect x="330" y="476" width="583" height="86" rx="6"/><rect x="937" y="476" width="583" height="86" rx="6"/>
+</g>
+<g fill="#5B21B6" text-anchor="middle">
+  <text class="t" x="622" y="514">best.pt — Fire &amp; Smoke</text><text class="t" x="1229" y="514">yolov8n.pt — Person</text>
+</g>
+<g fill="#6D28D9" text-anchor="middle">
+  <text class="s" x="622" y="536">custom-trained on 712 images · imgsz 416 · 3.0 M params</text>
+  <text class="s" x="1229" y="536">COCO class 0 only · imgsz 320 · runs every 2nd pass</text>
+</g>
+<path class="arr" d="M622 562 V596 H423 V620" marker-end="url(#a)"/>
+<path class="arr" d="M1229 562 V596 H1428 V620" marker-end="url(#a)"/>
+
+<!-- ============ 4 · VALIDATION ============ -->
+<rect x="120" y="620" width="1400" height="130" rx="10" fill="#FFFCF2" stroke="#FDE68A"/>
+<text class="bt" x="142" y="678">VALIDATION</text>
+<text class="bs" x="142" y="700">Smoke clears all</text>
+<text class="bs" x="142" y="718">five gates — a</text>
+<text class="bs" x="142" y="736">flame clears none</text>
+<g fill="#FEF3C7" stroke="#F59E0B">
+  <rect x="330" y="642" width="185" height="86" rx="6"/><rect x="531" y="642" width="185" height="86" rx="6"/>
+  <rect x="732" y="642" width="185" height="86" rx="6"/><rect x="933" y="642" width="185" height="86" rx="6"/>
+  <rect x="1134" y="642" width="185" height="86" rx="6"/>
+</g>
+<rect x="1335" y="642" width="185" height="86" rx="6" fill="#F3F0FF" stroke="#A78BFA"/>
+<g fill="#92400E" text-anchor="middle">
+  <text class="t" x="423" y="680">Confidence Gate</text><text class="t" x="624" y="680">Skin Veto</text><text class="t" x="825" y="680">Person Overlap</text>
+  <text class="t" x="1026" y="680">Fog / Steam</text><text class="t" x="1227" y="680">Persistence</text>
+</g>
+<g fill="#B45309" text-anchor="middle">
+  <text class="s" x="423" y="702">fire 0.25 · smoke 0.55</text><text class="s" x="624" y="702">YCrCb, &gt;12% ⇒ person</text>
+  <text class="s" x="825" y="702">&gt;55% inside a person</text><text class="s" x="1026" y="702">18 optical features</text>
+  <text class="s" x="1227" y="702">3 hits within 2.5 s</text>
+</g>
+<text class="t" x="1428" y="680" fill="#5B21B6" text-anchor="middle">Person Count</text>
+<text class="s" x="1428" y="702" fill="#6D28D9" text-anchor="middle">no gate — feeds hazard</text>
+<line class="arr" x1="515" y1="685" x2="531" y2="685" marker-end="url(#a)"/>
+<line class="arr" x1="716" y1="685" x2="732" y2="685" marker-end="url(#a)"/>
+<line class="arr" x1="917" y1="685" x2="933" y2="685" marker-end="url(#a)"/>
+<line class="arr" x1="1118" y1="685" x2="1134" y2="685" marker-end="url(#a)"/>
+<path class="arr" d="M1227 728 V762 H925 V786" marker-end="url(#a)"/>
+<path class="arr" d="M1428 728 V762 H925"/>
+
+<!-- ============ 5 · SCENE ============ -->
+<rect x="120" y="786" width="1400" height="130" rx="10" fill="#F4FDFB" stroke="#99F6E4"/>
+<text class="bt" x="142" y="844">SCENE</text>
+<text class="bs" x="142" y="866">What a detector</text>
+<text class="bs" x="142" y="884">cannot name</text>
+<g fill="#CCFBF1" stroke="#2DD4BF">
+  <rect x="330" y="808" width="279" height="86" rx="6"/><rect x="633" y="808" width="279" height="86" rx="6"/>
+  <rect x="936" y="808" width="279" height="86" rx="6"/><rect x="1239" y="808" width="279" height="86" rx="6"/>
+</g>
+<g fill="#115E59" text-anchor="middle">
+  <text class="t" x="470" y="846">Corridor Obstruction</text><text class="t" x="773" y="846">Fire Door State</text>
+  <text class="t" x="1076" y="846">Asset Watch</text><text class="t" x="1379" y="846">Plan Calibration</text>
+</g>
+<g fill="#0F766E" text-anchor="middle">
+  <text class="s" x="470" y="868">MOG2 background model</text><text class="s" x="773" y="868">reference-image similarity</text>
+  <text class="s" x="1076" y="868">extinguishers, exit signs</text><text class="s" x="1379" y="868">homography, 4 points</text>
+</g>
+<path class="arr" d="M470 894 V928 H925 V952" marker-end="url(#a)"/>
+<path class="arr" d="M773 894 V928 H925"/><path class="arr" d="M1076 894 V928 H925"/><path class="arr" d="M1379 894 V928 H925"/>
+
+<!-- ============ 6 · DECISION ============ -->
+<rect x="120" y="952" width="1400" height="130" rx="10" fill="#F5FDF7" stroke="#BBF7D0"/>
+<text class="bt" x="142" y="1010">DECISION</text>
+<text class="bs" x="142" y="1032">Control loop</text>
+<text class="bs" x="142" y="1050">at 5 Hz</text>
+<g fill="#DCFCE7" stroke="#4ADE80">
+  <rect x="330" y="974" width="279" height="86" rx="6"/><rect x="633" y="974" width="279" height="86" rx="6"/>
+  <rect x="936" y="974" width="279" height="86" rx="6"/><rect x="1239" y="974" width="279" height="86" rx="6"/>
+</g>
+<g fill="#166534" text-anchor="middle">
+  <text class="t" x="470" y="1012">Hazard Fusion</text><text class="t" x="773" y="1012">Compliance Monitor</text>
+  <text class="t" x="1076" y="1012">Evacuation Planner</text><text class="t" x="1379" y="1012">Incidents &amp; Actions</text>
+</g>
+<g fill="#15803D" text-anchor="middle">
+  <text class="s" x="470" y="1034">6 weighted signals, 0–100</text><text class="s" x="773" y="1034">findings with severity</text>
+  <text class="s" x="1076" y="1034">hazard-aware A*, cross-floor</text><text class="s" x="1379" y="1034">fail-safe, never writes to panel</text>
+</g>
+<line class="arr" x1="609" y1="1017" x2="633" y2="1017" marker-end="url(#a)"/>
+<line class="arr" x1="912" y1="1017" x2="936" y2="1017" marker-end="url(#a)"/>
+<line class="arr" x1="1215" y1="1017" x2="1239" y2="1017" marker-end="url(#a)"/>
+<path class="arr" d="M925 1060 V1118" marker-end="url(#a)"/>
+
+<!-- ============ 7 · OUTPUT ============ -->
+<rect x="120" y="1118" width="1400" height="130" rx="10" fill="#FFF7F8" stroke="#FECDD3"/>
+<text class="bt" x="142" y="1176">OUTPUT</text>
+<text class="bs" x="142" y="1198">What the operator</text>
+<text class="bs" x="142" y="1216">actually sees</text>
+<g fill="#FFE4E6" stroke="#FB7185">
+  <rect x="330" y="1140" width="279" height="86" rx="6"/><rect x="633" y="1140" width="279" height="86" rx="6"/>
+  <rect x="936" y="1140" width="279" height="86" rx="6"/><rect x="1239" y="1140" width="279" height="86" rx="6"/>
+</g>
+<g fill="#9F1239" text-anchor="middle">
+  <text class="t" x="470" y="1178">Camera Tiles</text><text class="t" x="773" y="1178">Live Dashboard</text>
+  <text class="t" x="1076" y="1178">Voice Alerts</text><text class="t" x="1379" y="1178">Compliance Report</text>
+</g>
+<g fill="#BE123C" text-anchor="middle">
+  <text class="s" x="470" y="1200">MJPEG, straight from capture</text><text class="s" x="773" y="1200">WebSocket snapshot, 4 Hz</text>
+  <text class="s" x="1076" y="1200">spoken on the floor</text><text class="s" x="1379" y="1200">hash-chained audit log</text>
+</g>
+
+<!-- video bypass: frames reach the tiles without touching the engine -->
+<path class="arr" d="M330 353 H72 V1183 H330" stroke-dasharray="8 6" marker-end="url(#a)"/>
+
+<line x1="120" y1="1288" x2="1520" y2="1288" stroke="#E2E8F0" stroke-width="1.5"/>
+<line x1="120" y1="1312" x2="164" y2="1312" stroke="#94A3B8" stroke-width="2" stroke-dasharray="8 6"/>
+<text class="foot" x="178" y="1317">Video path — frames reach the camera tiles directly, so the picture stays smooth however busy the engine is.</text>
+<text class="foot" x="120" y="1346">Measured on a laptop CPU: 12 FPS per camera with detection running · kitchen fire to CRITICAL with a replanned cross-floor route in 0.6 s</text>
+<text class="foot" x="120" y="1368">Fog / steam model: gradient-boosted classifier over 18 optical features · held-out recall 0.967 on real smoke, precision 0.894</text>
+<text class="foot" x="120" y="1390">False alarms: a face plus webcam noise read as smoke on 6 of 6 frames before these gates, 0 of 10 after.</text>
+<text class="foot" x="120" y="1418" fill="#94A3B8">SAFEX AI · Team SAFEX · Ramdeobaba University, Nagpur</text>
+</svg>
