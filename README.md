@@ -1,11 +1,14 @@
 <div align="center">
 
 # ⬢ SAFEX AI
-### Industrial Safety Intelligence Platform
+### CCTV-Based Fire-Safety Compliance for Hospitals
 
-**Real-time hazard intelligence for manufacturing plants — fusing computer vision and an IoT sensor mesh into live risk scoring, predictive analysis, automated incident management, intelligent evacuation routing and an AI Safety Copilot.**
+**Turns the cameras a hospital already has into a fire-safety system: it watches
+for flame and smoke, tells a fire plume from kitchen steam, checks that escape
+routes are actually walkable, re-plans evacuation across floors in real time,
+and writes an audit record it can prove was not edited.**
 
-*ET AI Hackathon 2026 · Problem Statement 1 · Industrial Safety Intelligence*
+*Runs on a laptop CPU. No GPU, no cloud account and no database required.*
 
 </div>
 
@@ -13,20 +16,25 @@
 
 ## What it is
 
-Industrial plants generate a flood of safety signals — flame detectors, gas
-sensors, thermal readings, camera feeds, headcounts — but they sit in silos.
-When something goes wrong, operators are left correlating alarms by hand while
-the clock runs.
+A hospital is the hardest building to evacuate and one of the easiest to fail a
+fire inspection. Patients cannot walk out on their own, oxygen is piped through
+the wards, the kitchen runs all day — and the things that actually kill people
+in a hospital fire are rarely the fire itself. They are a corridor stacked with
+linen trolleys, a fire door propped open for convenience, an extinguisher
+missing from its bracket. An annual inspection sees none of that, because it
+sees the building for one afternoon a year.
 
-**SAFEX AI is the intelligence layer that sits on top of all of it.** It fuses
-every signal into a single, explainable **Hazard Score** per zone, predicts
-where risk is *heading*, opens and documents incidents automatically, routes
-every worker to the safest exit, and lets an operator simply *ask* the AI
-Safety Copilot what's happening and what to do next.
+**The cameras are already there, and they watch all of it, all the time.**
 
-It is built to look and behave like software that could be deployed in a real
-plant control room today — while running entirely on a laptop with **one
-command and zero hardware**.
+SAFEX AI is the layer on top of them. It fuses every signal — detection,
+sensors, headcount — into one explainable **Hazard Score** per room, checks
+continuously that escape routes are still usable, re-plans evacuation across
+floors the moment a route is compromised, opens and documents incidents by
+itself, and writes an audit record whose integrity it can prove.
+
+It is built to look and behave like something a hospital safety officer could
+run today — while running entirely on a laptop, with **one command and no
+hardware at all**.
 
 ---
 
@@ -45,24 +53,72 @@ command and zero hardware**.
 | Secure event logs with timestamps | Append-only, hash-chained, tamper-evident, exportable |
 | Safe limited automated actions | Advisory equipment only; certified systems refused by design, disarmed by default, every attempt logged |
 
-## Run it (60 seconds, no hardware)
+## Run it on a fresh machine
+
+**You need Python 3.11.** The repo pins it in `.python-version`, because torch
+and ultralytics have reliable wheels there and newer Pythons do not.
+`python --version` should print `3.11.x`.
 
 ```bash
+git clone https://github.com/vinuah-dev/Fire.git
+cd Fire
 pip install -r requirements.txt
 python run.py
 ```
 
-The command centre opens at **http://127.0.0.1:8000**. That's it — the plant
-digital twin, sensor mesh and AI are all running locally in
-**sensor-simulation mode**. No camera, GPU, database, cloud account or API key
-required.
+The dashboard opens at **http://127.0.0.1:8000**.
 
-> **Live camera mode (optional).** To drive the platform from a real webcam /
-> IP camera using the bundled YOLOv8 fire & people models:
-> ```bash
-> pip install ultralytics opencv-python numpy pyttsx3
-> python run.py --camera
-> ```
+> **The first install downloads torch — expect 2-3 GB and several minutes.**
+> It is the CPU build, not the 2 GB CUDA one, but it is still the slow part.
+
+### Give it a minute before you judge it
+
+The page is up in about 3 seconds, but the **detection models load separately**
+and that takes longer — roughly **15 seconds** on a warm machine and up to
+**40 seconds** on the first run after a reboot, almost all of it importing
+torch.
+
+The header says where it is: `VISION LOADING 12s` → `VISION READY`. **Until it
+reads READY a camera shows video but detects nothing**, which looks exactly
+like a broken camera. If you are demoing, start the server a minute before you
+are called in.
+
+### Running it for other people to see
+
+```bash
+python run.py --host 0.0.0.0
+```
+
+Now a phone or another laptop on the same network can open
+`http://<your-ip>:8000` (find it with `ipconfig` on Windows, `ifconfig` on
+macOS/Linux). On a venue network prefer your own hotspot — most public networks
+isolate clients from each other, so the laptop will never reach your phone.
+
+Plain `python run.py` binds to localhost only; use that anywhere it matters.
+
+### Useful flags
+
+| Flag | What it does |
+|---|---|
+| `--host 0.0.0.0` | serve on the whole network, not just this machine |
+| `--no-browser` | don't open a browser tab on start |
+| `--port 8080` | serve somewhere other than 8000 |
+
+Stop it with `Ctrl+C`.
+
+### If something goes wrong
+
+| Symptom | Cause and fix |
+|---|---|
+| `ModuleNotFoundError: No module named 'fastapi'` | dependencies not installed — run the `pip install` above |
+| Header stuck on `VISION LOADING` past a minute | torch failed to import; re-run the install and read the error |
+| Chip reads `FOG MODEL MISSING` | `scikit-learn` / `joblib` missing, or `fogsmoke.joblib` was not cloned |
+| Camera tile says OFFLINE | the tile prints the reason — a busy device or a wrong URL |
+| Port already in use | something else holds 8000 — use `--port 8080` |
+
+No camera, no API key and no cloud account are needed for any of this. The
+building, its sensors and the hazard engine all run locally in simulation mode
+out of the box; cameras are optional and added from the dashboard.
 
 ---
 
@@ -156,6 +212,84 @@ oxygen manifold, kitchen) and **🏭 Plant** (the original industrial site).
   covering one ward don't count the same patients twice).
 - **Any source** — USB index, IP-Webcam URL, RTSP/CCTV stream, a video file, the
   visitor's own browser camera, or a synthetic demo feed.
+
+## Smoke, or just the kettle?
+
+A fire model trained on wildfire and building-fire photographs calls anything
+grey and soft-edged "smoke". In a hospital that also describes the kitchen
+range, an autoclave venting in CSSD, a shower door opening, and condensation on
+the camera dome. Those are the false alarms that get a fire system switched off,
+so smoke has to clear five gates before it is believed — while **a flame clears
+none of them and is called on the first frame it appears in.**
+
+| Gate | What it rejects |
+|---|---|
+| Confidence ≥ 0.30 | a weak guess |
+| Skin veto (YCrCb) | a face or a bare arm in dim light |
+| Person overlap | a grey jumper walking past |
+| **Fog / steam model** | water, not combustion — see below |
+| Persistence | anything that does not last |
+
+### The second model
+
+`safex/vision/fogsmoke/` holds a separate classifier that answers the question
+the fire model cannot: *given that something hazy is here, is it a fire product
+or a water one?* It is not a CNN on pixels — it measures **18 optical features**
+that follow from the physics:
+
+- **smoke is soot**, so it *absorbs*: darker than its surroundings, warm-tinted,
+  optically thicker in the middle than at the edge
+- **fog and steam are water**, so they *scatter*: bright, close to neutral,
+  and much more uniform
+
+The single most useful measurement is contrast **inside** the region against
+contrast **outside** it. A veil that covers the whole frame is weather. A veil
+with somewhere to stand outside it is an event.
+
+Measured on the dataset's own held-out test split, unseen in training:
+
+```
+accuracy 0.914   ·   roc-auc 0.985   ·   recall 0.967   ·   precision 0.894
+```
+
+Per class, how much of each confuser it throws out:
+
+| | thrown out | still called smoke |
+|---|---|---|
+| real smoke | 0.0% | 96.7% ✔ |
+| fog | 88.6% | 11.4% |
+| lens haze | 90.9% | 6.8% |
+| **steam** | 63.6% | **25.0%** |
+
+### Steam needed a second answer
+
+Steam is the hard one, and that table says so. The gap is structural, not a
+tuning failure: every spatial cue that convicts fog — no source, no boundary,
+contrast falling with depth — is **silent on steam**, because steam is a local
+buoyant plume with a source and a boundary, exactly like smoke.
+
+What is not the same is what happens next. Steam re-evaporates the moment it
+meets cooler air, so a puff rises, reaches its widest and is gone in a few
+seconds. A fire keeps feeding its plume, so the area holds or grows.
+
+`safex/vision/fogsmoke/temporal.py` watches the hazy area over a rolling window
+and answers `PLUME`, `STEAM` or `UNKNOWN`. Two rules keep it safe:
+
+- it is consulted **only** for regions the still model could not settle, so
+  confident smoke keeps its original timing and pays none of this latency;
+- it returns `UNKNOWN` until it has watched for a couple of seconds, and
+  `UNKNOWN` means *no objection* — a tracker that has just started can never
+  hold back an alarm.
+
+If flame is visible anywhere in the frame, the whole check is skipped. Haze next
+to a fire is smoke, and no auxiliary model gets to argue.
+
+> **Honest about the limits.** The thresholds in `settings.py` are physical
+> estimates, not values fitted to data — there is no labelled hospital steam
+> footage to fit them to. The logic is validated on synthetic traces; the
+> real-world rate is not yet measured.
+
+---
 
 ## Egress compliance — is the escape route actually usable?
 
@@ -364,6 +498,43 @@ Governance is deliberate:
 | Everything is visible **before** it happens | the console shows what would fire, not what already did |
 | Every attempt is recorded | fired, refused, or blocked because the platform was disarmed |
 
+## Emergency dispatch (optional)
+
+Detecting a fire is only useful if somebody hears about it. `safex/core/dispatch.py`
+turns a confirmed incident into an outbound message — to a fire station, a
+responder, a ward sister — with the room, the floor, the hazard score, the
+evacuation route and a snapshot from the camera that saw it.
+
+**It is off by default.** With no configuration the provider is `console`: it
+prints the message it *would* have sent and sends nothing. That is the right
+default for a repository anyone can clone.
+
+```
+WHATSAPP_PROVIDER=console    # dry run — prints, sends nothing  (default)
+                 =desktop    # drives WhatsApp Desktop on this machine
+                 =twilio     # Twilio WhatsApp Business API
+                 =meta       # Meta WhatsApp Cloud API
+```
+
+Three things make it safe to leave armed:
+
+**A human can stop it.** `SAFEX_APPROVAL_TIMEOUT_S` (default 10 s) is a window
+in which the operator can cancel before anything leaves the building. After a
+dismissal, `SAFEX_FALSE_ALARM_COOLDOWN_S` keeps it quiet.
+
+**It survives a bad network.** `safex/core/outbox.py` is a durable queue — a
+message that cannot be delivered is retried with backoff (up to 40 attempts)
+rather than dropped, and the queue outlives a restart.
+
+**Drills are marked.** Messages raised in simulation mode are labelled `DRILL`,
+and `WHATSAPP_SEND_DRILLS=false` stops them leaving at all — which is what you
+set the moment the recipient is a real fire station.
+
+See `cloud/DEPLOY.md` for the optional Cloud Run responder app, Pub/Sub fan-out
+and FCM push.
+
+---
+
 ## The audit log — what happened, and can you prove it
 
 An inspector never asks what is happening now. They ask what happened on the
@@ -506,18 +677,29 @@ safex_ai2/
 ├── best.pt · yolov8n.pt   ← bundled YOLOv8 models
 │
 ├── safex/                 ← the platform
-│   ├── settings.py            tunable thresholds, weights, branding
-│   ├── sensors/               plant digital twin + mock IoT mesh
-│   ├── core/                  hazard engine, incidents, alerts,
-│   │                          evacuation, copilot, orchestrator
+│   ├── settings.py            every threshold, with the reasoning for it
+│   ├── sensors/               building digital twin + sensor mesh
+│   ├── site/                  the building document: floors, rooms, markers
+│   ├── core/                  hazard engine, compliance, evacuation,
+│   │                          incidents, alerts, actions, audit, copilot,
+│   │                          dispatch + outbox (retry queue)
 │   ├── analytics/             KPIs + predictive risk
-│   ├── vision/                optional CV bridge (reuses original YOLO)
+│   ├── vision/                detection and scene analysis
+│   │   ├── detectors.py           YOLO + every false-alarm gate
+│   │   ├── fogsmoke/              fog / steam discrimination (2nd model)
+│   │   ├── obstruction.py         blocked-corridor detection
+│   │   ├── doorwatch.py           fire-door state
+│   │   ├── assetwatch.py          extinguishers and exit signs
+│   │   └── calibration.py         camera → floor-plan homography
+│   ├── integrations/          WhatsApp, Google Cloud, http client
 │   └── server/                FastAPI app + WebSocket + report renderer
+│
+├── cloud/                 ← optional Cloud Run responder app
 │
 ├── web/                   ← control-room dashboard (SPA)
 │   ├── index.html
 │   ├── css/style.css
-│   └── js/  app · floor · panels · copilot · controls
+│   └── js/  app · floor · panels · cameras · dispatch · copilot · controls
 │
 ├── legacy/                ← original project, preserved & runnable
 └── simulation/            ← original pygame evacuation simulations
@@ -540,22 +722,64 @@ safex_ai2/
 
 ---
 
-## Configuration (optional)
+## Configuration (all optional)
+
+**Nothing here is needed to run the project.** Every one of these is off by
+default; the platform is fully usable without a single environment variable.
+
+Copy `.env.example` to `.env` and fill in only what you want. **`.env` is
+git-ignored and must stay that way — this repository is public.**
+
+```bash
+cp .env.example .env     # Windows: copy .env.example .env
+```
+
+**Server**
 
 | Env var | Default | Purpose |
 |---|---|---|
 | `SAFEX_PORT` | `8000` | server port |
-| `SAFEX_ORG` | *(demo plant name)* | plant name shown in the header/reports |
-| `SAFEX_LLM` | `local` | set to `groq` to enable LLM narratives |
-| `GROQ_API_KEY` | — | required only if `SAFEX_LLM=groq` |
+| `SAFEX_HOST` | `127.0.0.1` | bind address |
+| `SAFEX_ORG` | *(from the site document)* | name shown in the header and on reports |
+| `SAFEX_PRESET` | `hospital` | starting building — `hospital` or `industrial` |
 
-Hazard weights, sensor envelopes and hazard bands are all tunable in
-`safex/settings.py`.
+**Detection**
+
+| Env var | Default | Purpose |
+|---|---|---|
+| `SAFEX_SMOKE_CONF` | `0.30` | model confidence before smoke is even considered |
+| `SAFEX_SMOKE_PERSIST_HITS` | `2` | accepted frames needed inside the persistence window |
+
+**Emergency dispatch** — sends an incident to a responder. Off unless you set a
+provider; see [Emergency dispatch](#emergency-dispatch-optional).
+
+| Env var | Default | Purpose |
+|---|---|---|
+| `WHATSAPP_PROVIDER` | `console` | `console` (dry run, prints only) · `desktop` · `twilio` · `meta` |
+| `WHATSAPP_TO` | — | recipient in E.164, e.g. `+91XXXXXXXXXX` |
+| `SAFEX_APPROVAL_TIMEOUT_S` | `10` | seconds an operator has to cancel before it sends |
+| `SAFEX_FALSE_ALARM_COOLDOWN_S` | `60` | silence after a dismissal |
+
+**Cloud** (`cloud/`) — Cloud Run responder app, Pub/Sub, FCM, GCS snapshot
+hosting. Entirely optional; see `cloud/DEPLOY.md`.
+
+**AI Copilot**
+
+| Env var | Default | Purpose |
+|---|---|---|
+| `SAFEX_LLM` | `local` | `groq` or `gemini` to enable LLM narratives |
+| `GROQ_API_KEY` / `GEMINI_API_KEY` | — | only if you enabled one above |
+
+With no key set the Copilot runs a fully offline, state-grounded engine.
+
+Hazard weights, sensor envelopes, hazard bands and every detection threshold
+are tunable in `safex/settings.py`, which documents the reasoning behind each
+value rather than just its number.
 
 ---
 
 <div align="center">
-Built for the ET AI Hackathon 2026. &nbsp;·&nbsp; Local. Real-time. Explainable.
+Local. Real-time. Explainable. &nbsp;·&nbsp; Built by Team SAFEX, Ramdeobaba University, Nagpur.
 </div>
 
 ---

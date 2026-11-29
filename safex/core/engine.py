@@ -19,8 +19,8 @@ import time
 from typing import Dict, List, Optional
 
 from .. import __version__
-from ..settings import (ANALYTICS_SECONDS, LOOP_SECONDS, ORG_NAME,
-                        PRODUCT_NAME, PRODUCT_TAGLINE)
+from ..settings import (ANALYTICS_SECONDS, DISPATCH_HAZARDS, LOOP_SECONDS,
+                        ORG_NAME, PRODUCT_NAME, PRODUCT_TAGLINE)
 from ..analytics.analytics import Analytics
 from ..sensors.iot_simulator import EVENT_LABELS, SensorMesh
 from ..sensors.plant_layout import (EXITS, FLOOR_COLS, FLOOR_ROWS,
@@ -29,7 +29,8 @@ from ..sensors.plant_layout import (EXITS, FLOOR_COLS, FLOOR_ROWS,
 from .alerts import AlertManager
 from .audit import audit
 from .compliance import ComplianceMonitor
-from .evacuation import plan_evacuation
+from .dispatch import dispatch
+from .evacuation import plan_evacuation, route_from
 from .hazard_engine import HazardEngine
 from .incident import IncidentManager
 
@@ -115,6 +116,10 @@ class PlantEngine:
         self._cam_failed = False
 
         self._recompute()   # prime an initial snapshot
+
+        # fire/smoke incidents go through admin approval -> emergency dispatch
+        dispatch.attach(self.dispatch_context, self._log_incident,
+                        self._clear_false_alarm)
 
         # the operator can redraw the building while this is running
         from ..site import site_store
@@ -263,6 +268,11 @@ class PlantEngine:
             self.incidents.update(zr.zone_id, zr.name, zr.score,
                                   zr.occupancy, dominant, mitigating)
             after = zr.zone_id in self.incidents.active
+            inc_now = self.incidents.active.get(zr.zone_id)
+            if inc_now is not None and (inc_now.hazard_kind in DISPATCH_HAZARDS
+                                        or dominant in DISPATCH_HAZARDS):
+                # idempotent per incident: only the first call opens approval
+                dispatch.on_incident(inc_now, self.mode, zr.score)
             if after and not before:
                 self.analytics.record_incident_opened()
                 inc = self.incidents.active.get(zr.zone_id)
@@ -344,6 +354,7 @@ class PlantEngine:
                       "exits": EXITS},
             "incidents": self.incidents.snapshot(),
             "alerts": self.alerts.snapshot(),
+            "dispatch": dispatch.view(),
             "new_alerts": [a.as_dict() for a in new_alerts],
             "evacuation": evac,
             "watchlist": watchlist,
@@ -499,6 +510,7 @@ class PlantEngine:
             if self._cameras is not None:
                 self._cameras.on_mode_change(self.mode)
             self._resolved_ids.clear()
+            dispatch.reset()
             self._recompute()
         self.notify()
         return {"ok": True}
@@ -509,6 +521,141 @@ class PlantEngine:
                    "org": _org_name(),
                    "kpis": self._last_snapshot.get("kpis")}
             return self.incidents.build_report(incident_id, ctx)
+
+    # --------------------------------------------------------- dispatch hooks
+    def _log_incident(self, incident_id: str, kind: str, message: str):
+        with self._lock:
+            inc = self.incidents.get(incident_id)
+            if inc is not None:
+                inc.log(kind, message)
+        self.notify()
+
+    def _clear_false_alarm(self, zone_id: str, reason: str):
+        """The operator says this was not a fire: drop what is driving it."""
+        with self._lock:
+            for eid in [k for k, ev in self.mesh.events.items() if ev.zone_id == zone_id]:
+                self.mesh.events.pop(eid, None)
+            if self._cameras is not None:
+                self._cameras.clear_zone(zone_id)
+            self.cv_flame[zone_id] = 0.0
+            self.cv_smoke[zone_id] = 0.0
+            inc = self.incidents.resolve(zone_id, reason)
+            if inc:
+                self._resolved_ids.add(inc.id)
+                self.analytics.record_incident_resolved(inc.duration_s)
+            self._recompute()
+        self.notify()
+
+    def dispatch_context(self, zone_id: str) -> dict:
+        """Everything the emergency report needs, read from the live state:
+        origin, hazard, people by zone, evacuation route and a camera frame."""
+        from urllib.parse import quote_plus
+        from ..settings import (RESPONDER_APP_URL, SITE_ADDRESS, SITE_LAT,
+                                SITE_LNG)
+        from ..sensors.plant_layout import ZONE_MAP as ZM
+        with self._lock:
+            snap = self._last_snapshot or {}
+            zones = list(snap.get("zones", []))
+            evac = snap.get("evacuation", {}) or {}
+            cams = self._cameras
+            inc = self.incidents.active.get(zone_id)
+            inc_status = inc.status if inc else "RESOLVED"
+            mode = self.mode
+        floors = {f["id"]: f["name"] for f in floor_meta()}
+
+        def centre(zid):
+            r = ZM[zid].rect if zid in ZM else None
+            return (r[0] + r[2] / 2, r[1] + r[3] / 2) if r else (None, None)
+
+        zv = next((v for v in zones if v["zone_id"] == zone_id), {})
+        z = ZM.get(zone_id)
+        x, y = centre(zone_id)
+        hazards = {v["zone_id"]: v["score"] for v in zones}
+        r = route_from(zone_id, hazards) if z else None
+        route = {}
+        if r:
+            route = {"path": r["path"],
+                     "path_names": [ZM[p].name if p in ZM else p for p in r["path"]],
+                     "exit": r.get("exit"), "exit_name": r.get("exit_name"),
+                     "blocked": r.get("blocked", False)}
+
+        # people: the fire zone first, then the rest of that floor, then any
+        # other zone the evacuation planner considers at risk
+        floor_id = z.floor if z else None
+        at_risk = set((evac.get("routes") or {}).keys())
+        occupied = [v for v in zones if v.get("occupancy", 0) > 0]
+        occupied.sort(key=lambda v: (v["zone_id"] != zone_id,
+                                     v.get("floor") != floor_id,
+                                     v["zone_id"] not in at_risk, -v["score"]))
+        people = []
+        for v in occupied[:10]:
+            px, py = centre(v["zone_id"])
+            people.append({"zone_id": v["zone_id"], "name": v["name"],
+                           "floor": v.get("floor"),
+                           "floor_name": floors.get(v.get("floor"), str(v.get("floor"))),
+                           "occupancy": v["occupancy"], "score": v["score"],
+                           "x": px, "y": py})
+
+        blocked = [ZM[b].name for b in evac.get("blocked_zones", []) if b in ZM]
+        hazard = (inc.hazard_kind if inc else "fire")
+        occ = zv.get("occupancy", 0)
+        instr = []
+        if route.get("exit_name"):
+            instr.append(f"Enter via {route['exit_name']} — the exit the "
+                         "evacuation planner keeps clear of the hazard.")
+        instr.append(f"{occ} person(s) last seen in {zv.get('name', zone_id)}; "
+                     f"{evac.get('people_at_risk', 0)} at risk site-wide.")
+        if blocked:
+            instr.append("Routes through " + ", ".join(blocked[:3]) +
+                         " are blocked — expect people trapped there.")
+        if hazard == "smoke":
+            instr.append("Smoke reported: breathing apparatus required.")
+        elif z and getattr(z, "critical_asset", False):
+            instr.append("Critical asset in this zone — confirm isolation on arrival.")
+        else:
+            instr.append("Confirm power/gas isolation with the site operator on arrival.")
+
+        image, camera = None, ""
+        if cams is not None:
+            try:
+                for cid in cams.cameras_in(zone_id):
+                    st = cams.streams.get(cid)
+                    jpg = st.frame_jpeg() if st else b""
+                    if jpg:
+                        image, camera = jpg, st.cfg.name + (
+                            " (simulated feed)" if mode != "live" else "")
+                        break
+            except Exception as e:
+                print(f"[engine] snapshot capture failed: {e}")
+
+        maps_url = ""
+        if SITE_LAT and SITE_LNG:
+            maps_url = f"https://www.google.com/maps/search/?api=1&query={SITE_LAT},{SITE_LNG}"
+        elif SITE_ADDRESS:
+            maps_url = f"https://www.google.com/maps/search/?api=1&query={quote_plus(SITE_ADDRESS)}"
+
+        plan = [{"id": v["zone_id"], "name": v["name"],
+                 "rect": list(ZM[v["zone_id"]].rect) if v["zone_id"] in ZM else None,
+                 "occupancy": v.get("occupancy", 0), "score": v["score"],
+                 "band": v.get("band")} for v in zones if v.get("floor") == floor_id]
+        plan += [{"id": e, "name": ZM[e].name, "rect": list(ZM[e].rect),
+                  "is_exit": True} for e in EXITS if e in ZM and ZM[e].floor == floor_id]
+
+        return {
+            "org": _org_name(), "mode": mode, "address": SITE_ADDRESS,
+            "site": {"lat": float(SITE_LAT) if SITE_LAT else None,
+                     "lng": float(SITE_LNG) if SITE_LNG else None},
+            "maps_url": maps_url, "responder_url": RESPONDER_APP_URL,
+            "zone": {"id": zone_id, "name": zv.get("name", zone_id),
+                     "floor": floor_id, "floor_name": floors.get(floor_id, str(floor_id)),
+                     "x": x, "y": y},
+            "score": zv.get("score"), "band": zv.get("band"),
+            "occupancy": occ, "incident_status": inc_status,
+            "people": people, "people_at_risk": evac.get("people_at_risk", 0),
+            "route": route, "recommended_exit": evac.get("recommended_exit"),
+            "blocked_names": blocked, "instructions": instr, "plan": plan,
+            "image": image, "camera": camera,
+        }
 
     # ------------------------------------------------------------------- views
     def snapshot(self) -> dict:

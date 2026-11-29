@@ -1,0 +1,5 @@
+fastapi>=0.110
+uvicorn[standard]>=0.27
+google-cloud-firestore>=2.16
+google-cloud-pubsub>=2.21
+firebase-admin>=6.5

@@ -14,7 +14,7 @@ import json
 import re
 from typing import Callable, Dict, List, Optional
 
-from ..settings import GROQ_API_KEY, GROQ_MODEL, LLM_PROVIDER
+from ..settings import GEMINI_API_KEY, GROQ_API_KEY, GROQ_MODEL, LLM_PROVIDER
 
 
 class Copilot:
@@ -62,6 +62,11 @@ class Copilot:
             if polished:
                 return {"answer": polished, "grounded_facts": text,
                         "engine": "groq-llama"}
+        if LLM_PROVIDER == "gemini" and GEMINI_API_KEY:
+            polished = self._gemini_polish(question, snap, text)
+            if polished:
+                return {"answer": polished, "grounded_facts": text,
+                        "engine": "gemini"}
         return {"answer": text, "engine": "local-grounded"}
 
     # ---------------------------------------------------------------- handlers
@@ -277,5 +282,31 @@ class Copilot:
             with urllib.request.urlopen(req, timeout=8) as r:
                 data = json.loads(r.read().decode())
             return data["choices"][0]["message"]["content"].strip()
+        except Exception:
+            return None
+
+    def _gemini_polish(self, question: str, snap: dict, grounded: str) -> Optional[str]:
+        """Same grounded rewrite as `_llm_polish`, on Gemini. Safe-fails."""
+        try:
+            from ..integrations.google_cloud import gemini_generate
+            ctx = {
+                "plant": snap["plant"],
+                "top_zones": sorted(snap["zones"], key=lambda z: -z["score"])[:5],
+                "incidents": snap["incidents"]["active"][:3],
+                "evacuation": {k: snap["evacuation"][k] for k in
+                               ("people_at_risk", "recommended_exit",
+                                "blocked_zones")},
+                "dispatch": [{k: a.get(k) for k in ("incident_id", "zone_name",
+                                                    "status", "latency")}
+                             for a in (snap.get("dispatch") or {}).get("recent", [])[:3]],
+                "grounded_answer": grounded,
+            }
+            prompt = ("You are the SAFEX AI Safety Copilot for a building control "
+                      "room. Answer ONLY from the provided JSON state and the "
+                      "grounded_answer. Be concise, calm, authoritative. Never invent "
+                      "numbers. Keep to 3 sentences.\n\n"
+                      f"STATE:\n{json.dumps(ctx, default=str)}\n\nOPERATOR: {question}")
+            return gemini_generate([{"text": prompt}], timeout=8,
+                                   temperature=0.3).strip() or None
         except Exception:
             return None

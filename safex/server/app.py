@@ -50,6 +50,12 @@ _DETECT_POOL = ThreadPoolExecutor(max_workers=3, thread_name_prefix="detect")
 @app.on_event("startup")
 async def _startup():
     engine.start()
+    from ..core.dispatch import dispatch
+    dispatch.start()
+    wa = dispatch.view()["whatsapp"]
+    print(f"   ✉ Emergency dispatch: WhatsApp via {wa['provider']}"
+          f" ({wa['recipients']} recipient(s))"
+          + ("  ⚠ requested provider is missing credentials" if wa["misconfigured"] else ""))
     # Load + warm the YOLO models on a background thread now, so the first
     # camera someone adds starts detecting on its first frame instead of
     # stalling for several seconds while torch initialises.
@@ -525,6 +531,183 @@ async def api_compliance_report_json(period: str = "week"):
         gather(engine.snapshot(), period=period), default=str)))
 
 
+# ----------------------------------------------------------- emergency dispatch
+@app.get("/api/dispatch")
+async def api_dispatch(limit: int = 30):
+    """Approval queue, latency, outbox and channel configuration."""
+    from ..core.dispatch import dispatch
+    v = dispatch.view()
+    v["outbox_rows"] = [{k: r[k] for k in ("key", "channel", "kind", "incident_id",
+                                            "target", "status", "attempts",
+                                            "last_error", "created", "sent_at",
+                                            "delivered_at", "provider_id", "note",
+                                            "drill")}
+                        for r in dispatch.outbox.rows(limit=max(1, min(limit, 200)))]
+    return JSONResponse(json.loads(json.dumps(v, default=str)))
+
+
+@app.post("/api/dispatch/{incident_id}/approve")
+async def api_dispatch_approve(incident_id: str):
+    from ..core.dispatch import dispatch
+    loop = asyncio.get_event_loop()
+    res = await loop.run_in_executor(_FRAME_POOL, dispatch.approve, incident_id, "admin")
+    engine.notify()
+    return JSONResponse(res, status_code=200 if res.get("ok") else 409)
+
+
+@app.post("/api/dispatch/{incident_id}/dismiss")
+async def api_dispatch_dismiss(incident_id: str, body: dict = None):
+    from ..core.dispatch import dispatch
+    reason = ((body or {}).get("reason") or "False alarm")[:200]
+    loop = asyncio.get_event_loop()
+    res = await loop.run_in_executor(_FRAME_POOL, dispatch.dismiss, incident_id,
+                                     "admin", reason)
+    engine.notify()
+    return JSONResponse(res, status_code=200 if res.get("ok") else 409)
+
+
+@app.get("/api/dispatch/{incident_id}/snapshot")
+async def api_dispatch_snapshot(incident_id: str):
+    from fastapi.responses import FileResponse, Response
+    from ..core.dispatch import dispatch
+    p = dispatch.snapshot_path(incident_id)
+    if not p or not Path(p).exists():
+        return Response(status_code=404)
+    return FileResponse(p, media_type="image/jpeg",
+                        headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/dispatch/media/{token}.jpg")
+async def api_dispatch_media(token: str):
+    """One-time-token image URL for Twilio's media fetch (via PUBLIC_BASE_URL).
+    Expires after SAFEX_MEDIA_URL_TTL_S; unknown tokens get a bare 404."""
+    from fastapi.responses import FileResponse, Response
+    from ..integrations.whatsapp import media_path
+    p = media_path(token)
+    if not p or not Path(p).exists():
+        return Response(status_code=404)
+    return FileResponse(p, media_type="image/jpeg")
+
+
+@app.post("/api/dispatch/outage")
+async def api_dispatch_outage(body: dict):
+    """Demo switch: pretend the uplink is down so events visibly queue."""
+    from ..core.dispatch import dispatch
+    on = bool((body or {}).get("on"))
+    dispatch.outbox.set_outage(on)
+    from ..core.audit import audit
+    audit.record("dispatch.outage_simulated" if on else "dispatch.outage_cleared",
+                 "Simulated network outage " + ("ON" if on else "OFF"), actor="operator")
+    engine.notify()
+    return {"ok": True, "simulated_outage": on}
+
+
+@app.post("/api/dispatch/retry")
+async def api_dispatch_retry(body: dict):
+    from ..core.dispatch import dispatch
+    return {"ok": dispatch.outbox.retry((body or {}).get("key", ""))}
+
+
+@app.post("/api/dispatch/test")
+async def api_dispatch_test():
+    """Queue a test WhatsApp message to every configured recipient."""
+    import time as _t
+    from ..core.dispatch import dispatch
+    from ..integrations import whatsapp as WA
+    stamp = int(_t.time())
+    keys = []
+    for to in WA.recipients():
+        key = f"TEST-{stamp}:test:whatsapp:{to}"
+        dispatch.outbox.enqueue(key, "whatsapp", "test", f"TEST-{stamp}", to,
+                                {"text": "✅ SAFEX AI test message — emergency "
+                                         "dispatch channel is working.",
+                                 "caption": ""})
+        keys.append(key)
+    if not keys:
+        return JSONResponse({"ok": False, "error": "WHATSAPP_TO is not set"},
+                            status_code=400)
+    return {"ok": True, "queued": keys, "provider": WA.provider()}
+
+
+@app.post("/api/dispatch/ack")
+async def api_dispatch_ack(body: dict):
+    """Responder acknowledgement (the Cloud Run app relays these over Pub/Sub;
+    this endpoint lets a local test or a LAN device do the same)."""
+    from ..core.dispatch import dispatch
+    b = body or {}
+    dispatch.handle_remote({"type": "responder_ack",
+                            "incident_id": b.get("incident_id", ""),
+                            "responder": b.get("responder", "responder"),
+                            "eta_min": b.get("eta_min")})
+    engine.notify()
+    return {"ok": True}
+
+
+@app.post("/api/dispatch/twilio/status")
+async def api_twilio_status(request: Request):
+    """Twilio delivery receipts (StatusCallback). Signature-checked."""
+    from fastapi.responses import Response
+    from ..core.dispatch import dispatch
+    from ..integrations.whatsapp import twilio_signature_ok
+    from ..settings import PUBLIC_BASE_URL
+    from urllib.parse import parse_qsl
+    # parsed by hand: request.form() would need python-multipart installed
+    form = dict(parse_qsl((await request.body()).decode("utf-8", "replace"),
+                          keep_blank_values=True))
+    url = f"{PUBLIC_BASE_URL}/api/dispatch/twilio/status"
+    if not twilio_signature_ok(url, form, request.headers.get("X-Twilio-Signature", "")):
+        return Response(status_code=403)
+    st = form.get("MessageStatus", "")
+    if st in ("delivered", "read"):
+        dispatch.outbox.mark_by_provider_id(form.get("MessageSid", ""), st)
+    elif st in ("failed", "undelivered"):
+        dispatch.outbox.mark_by_provider_id(form.get("MessageSid", ""), "failed",
+                                            f"twilio {st} {form.get('ErrorCode', '')}")
+    return Response(status_code=204)
+
+
+@app.get("/api/dispatch/meta/webhook")
+async def api_meta_verify(request: Request):
+    from fastapi.responses import PlainTextResponse, Response
+    from ..settings import META_WEBHOOK_VERIFY_TOKEN
+    q = request.query_params
+    if (q.get("hub.mode") == "subscribe" and META_WEBHOOK_VERIFY_TOKEN
+            and q.get("hub.verify_token") == META_WEBHOOK_VERIFY_TOKEN):
+        return PlainTextResponse(q.get("hub.challenge", ""))
+    return Response(status_code=403)
+
+
+@app.post("/api/dispatch/meta/webhook")
+async def api_meta_webhook(request: Request):
+    """Meta delivery statuses. Checked against META_APP_SECRET when set."""
+    import hashlib
+    import hmac
+    from fastapi.responses import Response
+    from ..core.dispatch import dispatch
+    raw = await request.body()
+    secret = os.environ.get("META_APP_SECRET", "")
+    if secret:
+        want = "sha256=" + hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(want, request.headers.get("X-Hub-Signature-256", "")):
+            return Response(status_code=403)
+    try:
+        data = json.loads(raw or b"{}")
+    except ValueError:
+        return Response(status_code=400)
+    for entry in data.get("entry", []):
+        for ch in entry.get("changes", []):
+            for s in (ch.get("value") or {}).get("statuses", []) or []:
+                st = s.get("status", "")
+                if st in ("delivered", "read"):
+                    dispatch.outbox.mark_by_provider_id(s.get("id", ""), st)
+                elif st == "failed":
+                    err = (s.get("errors") or [{}])[0]
+                    dispatch.outbox.mark_by_provider_id(
+                        s.get("id", ""), "failed",
+                        f"meta {err.get('code', '')}: {err.get('title', '')}")
+    return Response(status_code=200)
+
+
 # --------------------------------------------------------------------- audit
 @app.get("/api/audit")
 async def api_audit(limit: int = 100, kind: str = "", day: str = "", since: float = 0.0):
@@ -566,7 +749,10 @@ async def api_copilot(body: dict):
     if not q:
         return {"answer": "Ask me about plant status, hazards, evacuation or "
                           "what to do next.", "engine": "local-grounded"}
-    return copilot.answer(q)
+    # an LLM round trip can take seconds: keep it off the event loop so the
+    # dashboard stream never freezes while the Copilot thinks
+    loop = asyncio.get_event_loop()
+    return await loop.run_in_executor(_FRAME_POOL, copilot.answer, q)
 
 
 @app.get("/api/report/{incident_id}", response_class=HTMLResponse)

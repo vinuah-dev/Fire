@@ -107,6 +107,7 @@ from ..settings import (FIRE_CONF_TRIGGER, FOG_STRICT_BELOW, FOG_VETO_BELOW,
                         SMOKE_PERSIST_HITS, SMOKE_PERSIST_WINDOW,
                         YOLO_IMGSZ_FIRE, YOLO_IMGSZ_PEOPLE)
 from .fogsmoke import classifier as _fogsmoke
+from .fogsmoke.temporal import PlumeTracker as _PlumeTracker, STEAM as _STEAM
 
 
 class DetectContext:
@@ -123,6 +124,9 @@ class DetectContext:
         self.prev_gray = None
         self.people: list = []
         self.smoke_hits = _deque(maxlen=32)      # timestamps of accepted smoke
+        # how the hazy area on THIS camera has moved over the last few seconds,
+        # which is what separates a steam puff from a fire plume
+        self.plume = _PlumeTracker()
 
 
 def _skin_fraction(ycrcb, box) -> float:
@@ -316,7 +320,10 @@ class Detector:
                     continue
                 # ---- is this a fire product, or a water one? ----------------
                 if not flame_present:
-                    p = _fogsmoke.predict(frame, (b["x1"], b["y1"], b["x2"], b["y2"]))
+                    # boxes are x/y/w/h; the fog model wants x1,y1,x2,y2 (this
+                    # used to read b["x1"] and raised KeyError on every smoke box)
+                    p = _fogsmoke.predict(frame, (b["x"], b["y"],
+                                                  b["x"] + b["w"], b["y"] + b["h"]))
                     if p is not None:
                         b["smoke_p"] = round(p, 3)
                         if p < FOG_VETO_BELOW:
@@ -338,8 +345,16 @@ class Detector:
                 fire_boxes.append(b)
                 fire_conf = max(fire_conf, b["conf"])
 
-        # ---- smoke must also persist; fire is called on the first frame ----
+        # ---- how is the hazy area moving? ----------------------------------
+        # Recorded every pass, including passes that found nothing: a zero is
+        # the most informative sample there is, because it is what the end of a
+        # steam puff looks like.
         now = _time.time()
+        h_frame, w_frame = frame.shape[:2]
+        hazy_area = sum(b["w"] * b["h"] for b in smoke_boxes) / float(w_frame * h_frame)
+        ctx.plume.observe(now, hazy_area)
+
+        # ---- smoke must also persist; fire is called on the first frame ----
         smoke = False
         if smoke_boxes:
             ctx.smoke_hits.append(now)
@@ -351,6 +366,17 @@ class Detector:
             needed = max(2, SMOKE_PERSIST_HITS - (1 if early else 0))
             recent = [t for t in ctx.smoke_hits if now - t <= SMOKE_PERSIST_WINDOW]
             smoke = len(recent) >= needed
+
+            # Steam gate. Only regions the still model could not settle are put
+            # to it, so confident smoke keeps its original timing and pays none
+            # of this. A plume that has peaked and collapsed is a puff of water;
+            # a fire's plume does not shrink back to nothing while it burns.
+            if smoke and doubted and not flame_present:
+                if ctx.plume.verdict(now) == _STEAM:
+                    smoke = False
+                    water_like = True
+                    ctx.smoke_hits.clear()      # make it earn confirmation afresh
+
             if smoke and hint > 0.4:
                 smoke_conf = min(0.99, smoke_conf + 0.05)
         elif ctx.smoke_hits and now - ctx.smoke_hits[-1] > SMOKE_PERSIST_WINDOW:

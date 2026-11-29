@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#070b16">
+<title>SAFEX Responder</title>
+<style>
+:root{--bg:#070b16;--card:#0f1729;--edge:#22304f;--ink:#eaf0fb;--mut:#8ea1c6;--accent:#37ecdb;
+  --ok:#25e08a;--warn:#ffcb52;--high:#ff8f3f;--crit:#ff4368;--data:#4d8dff}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--ink);
+  font:14px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--edge);
+  position:sticky;top:0;background:rgba(7,11,22,.95);z-index:5}
+header h1{font-size:15px;margin:0;letter-spacing:.6px}header .sp{flex:1}
+.pill{font:600 10.5px ui-monospace,monospace;padding:3px 9px;border-radius:12px;border:1px solid var(--edge);color:var(--mut)}
+.pill.ok{color:var(--ok);border-color:#25e08a66}.pill.bad{color:var(--crit);border-color:#ff436866}
+button{font:inherit;border:1px solid var(--edge);background:#16213a;color:var(--ink);border-radius:9px;padding:9px 13px;cursor:pointer}
+button.primary{background:var(--crit);border-color:var(--crit);color:#fff;font-weight:700}
+button.go{background:#0c3d2a;border-color:var(--ok);color:var(--ok);font-weight:700}
+main{max-width:1100px;margin:0 auto;padding:14px 16px 40px;display:grid;gap:14px}
+@media(min-width:900px){main{grid-template-columns:330px 1fr}}
+.card{background:var(--card);border:1px solid var(--edge);border-radius:14px;padding:14px}
+.card h2{font-size:12px;letter-spacing:1px;text-transform:uppercase;color:var(--mut);margin:0 0 10px}
+.list{display:flex;flex-direction:column;gap:8px}
+.it{border:1px solid var(--edge);border-left:4px solid var(--mut);border-radius:10px;padding:9px 11px;cursor:pointer}
+.it.sel{background:#16213a}.it .z{font-weight:600}.it .m{font-size:11.5px;color:var(--mut)}
+.sev-CRITICAL{border-left-color:var(--crit)!important}.sev-HIGH{border-left-color:var(--high)!important}
+.sev-MEDIUM{border-left-color:var(--warn)!important}.st-DISMISSED{opacity:.55}
+.banner{border-radius:12px;padding:12px 14px;background:linear-gradient(90deg,#4a0b1a,#2a0a14);border:1px solid var(--crit)}
+.banner.dis{background:#13203a;border-color:var(--edge)}
+.banner .t{font-weight:800;font-size:17px}.banner .s{color:#ffd0da;font-size:12.5px}
+.drill{font:700 10px ui-monospace,monospace;color:var(--warn);border:1px solid var(--warn);border-radius:8px;padding:1px 6px;margin-left:6px}
+.grid2{display:grid;gap:14px}@media(min-width:700px){.grid2{grid-template-columns:1fr 1fr}}
+#map{height:300px;border-radius:12px;border:1px solid var(--edge);background:#0b1222;display:flex;align-items:center;justify-content:center;color:var(--mut);font-size:12px;text-align:center;padding:10px}
+svg.plan{width:100%;height:auto;background:#0b1222;border-radius:12px;border:1px solid var(--edge)}
+.snap{width:100%;border-radius:12px;border:1px solid var(--edge)}
+ul.kv{list-style:none;margin:0;padding:0}ul.kv li{padding:5px 0;border-bottom:1px dashed var(--edge);font-size:13px}
+ul.kv li b{color:var(--accent)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+input{font:inherit;background:#0b1222;border:1px solid var(--edge);color:var(--ink);border-radius:9px;padding:8px 10px}
+.mut{color:var(--mut);font-size:12px}.empty{color:var(--mut);text-align:center;padding:30px 10px}
+pre{white-space:pre-wrap;font:12px/1.5 ui-monospace,monospace;color:var(--mut);margin:0}
+.lat{font:12px ui-monospace,monospace;color:var(--mut)}.lat b{color:var(--accent)}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#16213a;border:1px solid var(--accent);
+  padding:10px 16px;border-radius:10px;display:none;z-index:9;max-width:90vw}
+</style></head>
+<body>
+<header>
+  <h1>⬢ SAFEX Responder</h1><span class="sp"></span>
+  <span class="pill" id="conn">…</span>
+  <button id="alertsBtn" title="Push alerts on this device">🔔 Enable alerts</button>
+</header>
+<main>
+  <section>
+    <div class="card">
+      <h2>Me</h2>
+      <div class="row"><input id="me" placeholder="Your name" maxlength="40" style="flex:1">
+        <button id="shareBtn">📍 Share location</button></div>
+      <div class="mut" id="meNote" style="margin-top:6px">Sharing puts you on the coordination map for the site team.</div>
+    </div>
+    <div class="card" style="margin-top:14px"><h2>Incidents</h2><div class="list" id="list"><div class="empty">Loading…</div></div></div>
+  </section>
+  <section id="detail"><div class="card empty">No incident selected</div></section>
+</main>
+<div id="toast"></div>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
+<script>/*__CFG__*/</script>
+<script>
+(() => {
+  const CFG = window.CFG || {};
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const store = {get:k=>{try{return localStorage.getItem(k)}catch(_){return null}}, set:(k,v)=>{try{localStorage.setItem(k,v)}catch(_){}}};
+  let pin = store.get('safex_pin') || '';
+  let vid = store.get('safex_vid'); if(!vid){ vid = 'v-' + Math.random().toString(36).slice(2,10); store.set('safex_vid', vid); }
+  $('me').value = store.get('safex_name') || '';
+  $('me').addEventListener('change', e => store.set('safex_name', e.target.value.trim()));
+  let selected = new URLSearchParams(location.search).get('incident') || '';
+  let incidents = [], myPos = null, map = null, markers = {}, siteMarker = null;
+
+  function toast(t){ const el=$('toast'); el.textContent=t; el.style.display='block'; clearTimeout(el._h); el._h=setTimeout(()=>el.style.display='none',3000); }
+  async function api(path, body){
+    const r = await fetch(path, {method: body?'POST':'GET',
+      headers: {'Content-Type':'application/json', 'X-Responder-Pin': pin}, body: body?JSON.stringify(body):undefined});
+    if(r.status === 401){ pin = prompt('Responder PIN') || ''; store.set('safex_pin', pin); throw new Error('pin'); }
+    return r.json();
+  }
+
+  /* ---- incidents ---- */
+  async function refresh(){
+    try{
+      const d = await api('/api/incidents');
+      incidents = d.incidents || [];
+      $('conn').textContent = 'LIVE · ' + d.store; $('conn').className = 'pill ok';
+      if(!selected && incidents.length) selected = incidents[0].id;
+      renderList(); renderDetail();
+    }catch(e){ $('conn').textContent = 'OFFLINE'; $('conn').className = 'pill bad'; }
+  }
+  function renderList(){
+    $('list').innerHTML = incidents.length ? incidents.map(i => `
+      <div class="it sev-${esc(i.severity)} st-${esc(i.status)} ${i.id===selected?'sel':''}" data-id="${esc(i.id)}">
+        <div class="z">${esc(i.zone_name)} ${i.drill?'<span class="drill">DRILL</span>':''}</div>
+        <div class="m">${esc(i.id)} · ${esc(i.hazard)} · ${esc(i.severity)} · ${esc(i.status)}</div></div>`).join('')
+      : '<div class="empty">No incidents. You will get a push alert when one starts.</div>';
+    $('list').querySelectorAll('.it').forEach(el => el.onclick = () => { selected = el.dataset.id; renderList(); renderDetail(true); });
+  }
+
+  let detailSig = '';
+  function renderDetail(force){
+    const i = incidents.find(x => x.id === selected);
+    if(!i){ $('detail').innerHTML = '<div class="card empty">No incident selected</div>'; return; }
+    const sig = JSON.stringify([i.id, i.status, i.updated, (i.events||[]).length]);
+    if(!force && sig === detailSig) return; detailSig = sig;
+    const c = i.context || {}, z = c.zone || {}, r = c.route || {};
+    const acks = (i.events||[]).filter(e => e.type === 'responder_ack');
+    const up = (i.events||[]).filter(e => e.uplink_ms != null).map(e => e.uplink_ms);
+    const dis = i.status === 'DISMISSED';
+    $('detail').innerHTML = `
+      <div class="banner ${dis?'dis':''}">
+        <div class="t">${dis?'✅ STAND DOWN — false alarm':'🔥 '+esc((i.hazard||'').toUpperCase())+' · '+esc(i.zone_name)}${i.drill?'<span class="drill">DRILL</span>':''}</div>
+        <div class="s">${esc(i.id)} · ${esc(i.severity)} ${i.score!=null?'· score '+i.score:''} · ${esc(z.floor_name||'')} · ${esc(i.decision||i.status||'')}</div>
+      </div>
+      <div class="row" style="margin:12px 0">
+        ${dis?'':`<button class="go" id="ackBtn">🚒 I'm responding</button>`}
+        <span class="mut" id="etaNote"></span>
+      </div>
+      <div class="lat">${acks.length?`Responders: ${acks.map(a=>`<b>${esc(a.responder)}</b>${a.eta_min?` (${a.eta_min} min)`:''}`).join(', ')}`:'No responder has acknowledged yet'}
+        ${up.length?` · edge→cloud uplink <b>${up[up.length-1]} ms</b>`:''}</div>
+      <div class="grid2" style="margin-top:12px">
+        <div class="card"><h2>Site map</h2><div id="map">${CFG.mapsKey?'Loading map…':'Google Maps key not configured (MAPS_BROWSER_KEY)'}</div></div>
+        <div class="card"><h2>Floor plan · ${esc(z.floor_name||'')}</h2>${planSvg(c, i.zone_id)}
+          <div class="mut" style="margin-top:6px">Red = fire room · green = exits · line = evacuation route · numbers = people</div></div>
+      </div>
+      <div class="grid2" style="margin-top:14px">
+        <div class="card"><h2>Evacuation & people</h2><ul class="kv">
+          ${r.path_names?`<li>Route: <b>${r.path_names.map(esc).join(' → ')}</b></li>`:''}
+          ${r.exit_name?`<li>Nearest safe exit: <b>${esc(r.exit_name)}</b></li>`:''}
+          ${(c.blocked_names||[]).length?`<li>Blocked: <b>${c.blocked_names.map(esc).join(', ')}</b></li>`:''}
+          <li>People at risk site-wide: <b>${c.people_at_risk??'—'}</b></li>
+          ${(c.people||[]).map(p=>`<li>${esc(p.name)} <span class="mut">${esc(p.floor_name)}</span>: <b>${p.occupancy}</b></li>`).join('')}
+        </ul></div>
+        <div class="card"><h2>Instructions</h2><ul class="kv">${(c.instructions||[]).map(t=>`<li>${esc(t)}</li>`).join('') || '<li class="mut">—</li>'}</ul>
+          ${i.snapshot_url?`<h2 style="margin-top:12px">Camera at dispatch</h2><img class="snap" src="${esc(i.snapshot_url)}" alt="snapshot">`:''}</div>
+      </div>
+      ${i.text?`<div class="card" style="margin-top:14px"><h2>Full report</h2><pre>${esc(i.text)}</pre></div>`:''}`;
+    $('ackBtn')?.addEventListener('click', ack);
+    drawMap(c);
+  }
+
+  function planSvg(c, fireId){
+    const rooms = (c.plan||[]).filter(p => p.rect);
+    if(!rooms.length) return '<div class="mut">Floor plan not in this event yet.</div>';
+    const W = 400, H = 260, X = v => v*W, Y = v => v*H;
+    const col = b => ({CRITICAL:'#ff4368',HIGH:'#ff8f3f',ELEVATED:'#ffcb52'}[b] || '#1c2a47');
+    const cx = id => { const p = rooms.find(q => q.id === id); return p ? [X(p.rect[0]+p.rect[2]/2), Y(p.rect[1]+p.rect[3]/2)] : null; };
+    const pts = ((c.route||{}).path||[]).map(cx).filter(Boolean);
+    return `<svg class="plan" viewBox="0 0 ${W} ${H}">
+      ${rooms.map(p => `<g><rect x="${X(p.rect[0])}" y="${Y(p.rect[1])}" width="${X(p.rect[2])}" height="${Y(p.rect[3])}"
+         fill="${p.is_exit?'#0c3d2a':p.id===fireId?'#ff4368':col(p.band)}" fill-opacity="${p.id===fireId?.85:.55}"
+         stroke="${p.is_exit?'#25e08a':p.id===fireId?'#fff':'#2d3d63'}" stroke-width="${p.id===fireId?2:1}"/>
+         <text x="${X(p.rect[0])+3}" y="${Y(p.rect[1])+11}" font-size="8" fill="#cfd8ea">${esc(p.name).slice(0,18)}</text>
+         ${p.occupancy?`<text x="${X(p.rect[0]+p.rect[2]/2)}" y="${Y(p.rect[1]+p.rect[3]/2)+5}" font-size="13" font-weight="700" text-anchor="middle" fill="#fff">${p.occupancy}</text>`:''}</g>`).join('')}
+      ${pts.length>1?`<polyline points="${pts.map(p=>p.join(',')).join(' ')}" fill="none" stroke="#37ecdb" stroke-width="3" stroke-dasharray="6 4"/>`:''}
+    </svg>`;
+  }
+
+  /* ---- Google Maps: site + volunteers + me ---- */
+  let mapsLoading = null;
+  function loadMaps(){
+    if(!CFG.mapsKey) return Promise.reject();
+    if(window.google && google.maps) return Promise.resolve();
+    if(!mapsLoading) mapsLoading = new Promise(res => {
+      window.__mapsReady = res;
+      const s = document.createElement('script');
+      s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(CFG.mapsKey)}&libraries=marker&loading=async&callback=__mapsReady`;
+      s.async = true; document.head.appendChild(s);
+    });
+    return mapsLoading;
+  }
+  function badge(color, label){
+    const el = document.createElement('div');
+    el.style.cssText = `background:${color};color:#fff;font:700 11px system-ui;padding:3px 7px;border-radius:10px;border:2px solid #fff;white-space:nowrap`;
+    el.textContent = label; return el;
+  }
+  async function drawMap(c){
+    const site = c.site || {};
+    if(!CFG.mapsKey) return;
+    if(site.lat == null){ $('map').textContent = 'Site coordinates not set on the edge (SAFEX_SITE_LAT / SAFEX_SITE_LNG).'; return; }
+    await loadMaps();
+    const el = $('map'); el.textContent = '';
+    map = new google.maps.Map(el, {center:{lat:site.lat,lng:site.lng}, zoom:16, mapId: CFG.mapId, disableDefaultUI:true, zoomControl:true});
+    siteMarker = new google.maps.marker.AdvancedMarkerElement({map, position:{lat:site.lat,lng:site.lng}, content: badge('#ff4368','🔥 FIRE SITE')});
+    markers = {};
+    drawVolunteers();
+  }
+  async function drawVolunteers(){
+    if(!map) return;
+    try{
+      const d = await api('/api/volunteers');
+      (d.volunteers||[]).forEach(v => {
+        const pos = {lat:v.lat, lng:v.lng};
+        if(markers[v.id]) markers[v.id].position = pos;
+        else markers[v.id] = new google.maps.marker.AdvancedMarkerElement({map, position:pos,
+              content: badge(v.id===vid?'#37a0ff':'#4d8dff', (v.id===vid?'Me · ':'')+v.name)});
+      });
+    }catch(_){}
+  }
+
+  /* ---- acknowledge (closes the latency loop on the site console) ---- */
+  async function eta(){
+    const i = incidents.find(x => x.id === selected); const s = ((i||{}).context||{}).site||{};
+    if(!myPos || s.lat == null) return null;
+    try{ const r = await api('/api/eta', {from:myPos, to:{lat:s.lat,lng:s.lng}}); return r.ok ? r : null; }catch(_){ return null; }
+  }
+  async function ack(){
+    const name = $('me').value.trim() || 'Responder';
+    const e = await eta();
+    const r = await api('/api/ack', {incident_id: selected, responder: name, eta_min: e ? e.eta_min : null});
+    $('etaNote').textContent = e ? `ETA ${e.eta_min} min · ${e.distance_km} km (Google Routes)` : '';
+    toast(r.ok ? (r.relayed_to_site ? 'Acknowledged — site control room notified' : 'Acknowledged (site relay unavailable)') : 'Failed');
+    refresh();
+  }
+
+  /* ---- live location ---- */
+  let watching = null;
+  $('shareBtn').onclick = () => {
+    if(watching != null){ navigator.geolocation.clearWatch(watching); watching = null; $('shareBtn').textContent='📍 Share location'; return; }
+    if(!navigator.geolocation){ toast('No geolocation on this device'); return; }
+    let last = 0;
+    watching = navigator.geolocation.watchPosition(p => {
+      myPos = {lat:p.coords.latitude, lng:p.coords.longitude};
+      if(Date.now() - last < 15000) return; last = Date.now();
+      api('/api/volunteers', {id:vid, name:$('me').value.trim()||'Volunteer', ...myPos}).then(drawVolunteers).catch(()=>{});
+    }, () => toast('Location permission denied'), {enableHighAccuracy:true});
+    $('shareBtn').textContent = '⏹ Stop sharing';
+  };
+
+  /* ---- FCM push alerts ---- */
+  $('alertsBtn').onclick = async () => {
+    if(!CFG.firebase || !CFG.vapidKey){ toast('Push not configured (FIREBASE_CONFIG / FIREBASE_VAPID_KEY)'); return; }
+    try{
+      if(await Notification.requestPermission() !== 'granted'){ toast('Notifications blocked'); return; }
+      firebase.initializeApp(CFG.firebase);
+      const reg = await navigator.serviceWorker.register('/firebase-messaging-sw.js');
+      const messaging = firebase.messaging();
+      const token = await messaging.getToken({vapidKey: CFG.vapidKey, serviceWorkerRegistration: reg});
+      const r = await api('/api/fcm/register', {token});
+      toast(r.ok ? 'Push alerts on — you will be notified of every incident' : 'Subscribe failed: ' + (r.error||r.errors));
+      $('alertsBtn').textContent = r.ok ? '🔔 Alerts on' : '🔔 Retry alerts';
+      messaging.onMessage(p => { toast((p.notification||{}).title || 'New SAFEX alert'); selected = (p.data||{}).incident_id || selected; refresh(); });
+    }catch(e){ toast('Push setup failed: ' + e.message); }
+  };
+
+  refresh(); setInterval(refresh, 3000); setInterval(drawVolunteers, 15000);
+})();
+</script>
+</body></html>

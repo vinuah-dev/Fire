@@ -7,6 +7,39 @@ mirror thresholds used in real process-safety practice.
 """
 from __future__ import annotations
 import os
+from pathlib import Path
+
+
+def _load_dotenv(path: Path) -> None:
+    """Read KEY=VALUE lines from .env into os.environ (real env wins).
+
+    Deliberately tiny so secrets work without adding a dependency."""
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, val = line.split("=", 1)
+        key, val = key.strip(), val.strip()
+        if len(val) >= 2 and val[0] == val[-1] and val[0] in "\"'":
+            val = val[1:-1]
+        elif " #" in val:
+            val = val.split(" #", 1)[0].rstrip()
+        os.environ.setdefault(key, val)
+
+
+_load_dotenv(Path(__file__).resolve().parents[1] / ".env")
+
+
+def _env_bool(name: str, default: bool) -> bool:
+    v = os.environ.get(name)
+    if v is None or v.strip() == "":
+        return default
+    return v.strip().lower() in ("1", "true", "yes", "on")
+
 
 # ---------------------------------------------------------------------------
 # Branding
@@ -52,8 +85,10 @@ PERSON_CONF = 0.25
 # describes smoke. So a smoke alarm needs a confident model detection, has to
 # survive the sanity checks below, and has to persist — while a flame is still
 # called on the very first frame it appears in.
-SMOKE_CONF_TRIGGER = 0.55     # model confidence needed to even consider smoke
-SMOKE_PERSIST_HITS = 3        # accepted frames needed inside the window below
+# best.pt scores real smoke low: median 0.23 on its own smoke test images,
+# so 0.55 caught 4 of 40. 0.30 + 2-frame persistence + the vetoes below.
+SMOKE_CONF_TRIGGER = float(os.environ.get("SAFEX_SMOKE_CONF", "0.30"))
+SMOKE_PERSIST_HITS = int(os.environ.get("SAFEX_SMOKE_PERSIST_HITS", "2"))
 SMOKE_PERSIST_WINDOW = 2.5    # seconds
 SKIN_MAX_IN_BOX = 0.12        # >12% skin-tone pixels ⇒ it's a person, not smoke
 PERSON_OVERLAP_VETO = 0.55    # box mostly inside a person ⇒ it's the person
@@ -73,6 +108,28 @@ PERSON_OVERLAP_VETO = 0.55    # box mostly inside a person ⇒ it's the person
 # visible anywhere in the frame the check is skipped entirely.
 FOG_VETO_BELOW = 0.20         # p(smoke) under this ⇒ discard: it is water
 FOG_STRICT_BELOW = 0.50       # under this ⇒ keep, but make it persist the full count
+
+# --- steam: the one the still image cannot settle ----------------------------
+# Measured per class on the held-out split, the model above throws out 89% of
+# fog and 91% of lens haze but only 64% of steam. That gap is structural: every
+# spatial cue that convicts fog (no source, no boundary, contrast falling with
+# depth) is silent on steam, because steam is a local buoyant plume exactly like
+# smoke. What separates them is what happens next — steam re-evaporates as soon
+# as it meets cooler air, so a puff peaks and is gone, while a fire keeps
+# feeding its plume.
+#
+# So a second, temporal check (safex/vision/fogsmoke/temporal.py) watches the
+# hazy area over a few seconds. It is consulted ONLY for regions the still model
+# was already unsure about, so confident smoke is never delayed by it, and it
+# reports "unknown" until it has watched long enough to have a real opinion.
+#
+# These are physical estimates, not fitted values — there is no labelled
+# hospital steam footage to fit them to — and they are set conservatively, so a
+# plume has to have clearly collapsed before it is called steam.
+STEAM_WINDOW_SECONDS = 8.0    # how far back the area history is kept
+STEAM_OBSERVE_SECONDS = 2.5   # no opinion at all until this much has been seen
+STEAM_DECAY_RATIO = 0.45      # fallen under this share of its peak ⇒ collapsing
+STEAM_DECAY_AFTER = 1.2       # ...and the peak must be at least this old
 
 # --- egress / compliance monitoring ------------------------------------------
 # A blocked corridor is a static condition, so it is checked on a slow duty
@@ -118,11 +175,71 @@ SENSOR_ENVELOPE = {
 # ---------------------------------------------------------------------------
 # AI Safety Copilot — optional LLM backend (falls back to grounded local engine)
 # ---------------------------------------------------------------------------
-# Set SAFEX_LLM=groq and GROQ_API_KEY to enable LLM-authored narratives.
+# Set SAFEX_LLM=groq and GROQ_API_KEY (or SAFEX_LLM=gemini and GEMINI_API_KEY)
+# to enable LLM-authored narratives.
 # With no key set, the Copilot runs a fully offline, state-grounded engine.
 LLM_PROVIDER = os.environ.get("SAFEX_LLM", "local").lower()
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
 GROQ_MODEL = os.environ.get("SAFEX_LLM_MODEL", "llama-3.3-70b-versatile")
+
+# ---------------------------------------------------------------------------
+# Emergency dispatch (admin approval -> WhatsApp)
+#
+# A fire/smoke incident asks the operator to approve or dismiss it. Approval,
+# or silence for APPROVAL_TIMEOUT_S, dispatches the report over WhatsApp.
+# All credentials come from the environment / .env — see .env.example.
+# ---------------------------------------------------------------------------
+APPROVAL_TIMEOUT_S = float(os.environ.get("SAFEX_APPROVAL_TIMEOUT_S", "10"))
+FALSE_ALARM_COOLDOWN_S = float(os.environ.get("SAFEX_FALSE_ALARM_COOLDOWN_S", "60"))
+DISPATCH_HAZARDS = ("fire", "smoke")
+
+# twilio | meta | console (console = dry run: logs only, nothing leaves the box)
+WHATSAPP_PROVIDER = os.environ.get("WHATSAPP_PROVIDER", "console").strip().lower()
+WHATSAPP_TO = os.environ.get("WHATSAPP_TO", "").strip()        # +91XXXXXXXXXX, comma-separated ok
+WHATSAPP_TO_NAME = os.environ.get("WHATSAPP_TO_NAME", "").strip()  # greeting, e.g. Shantanu
+# provider=desktop drives the logged-in WhatsApp Desktop app on this laptop.
+#   link   — opens whatsapp://send?phone=<number> (reliable, default)
+#   search — opens WhatsApp, Ctrl+F, types WHATSAPP_SEARCH_TERM, opens the first hit
+WHATSAPP_DESKTOP_MODE = os.environ.get("WHATSAPP_DESKTOP_MODE", "link").strip().lower()
+WHATSAPP_SEARCH_TERM = os.environ.get("WHATSAPP_SEARCH_TERM", "").strip()
+WHATSAPP_DESKTOP_WAIT_S = float(os.environ.get("WHATSAPP_DESKTOP_WAIT_S", "3"))
+# image paste has crashed WhatsApp Desktop's WebView: off unless asked for
+WHATSAPP_DESKTOP_IMAGE = _env_bool("WHATSAPP_DESKTOP_IMAGE", False)
+WHATSAPP_SEND_DRILLS = _env_bool("WHATSAPP_SEND_DRILLS", False)
+TWILIO_ACCOUNT_SID = os.environ.get("TWILIO_ACCOUNT_SID", "").strip()
+TWILIO_AUTH_TOKEN = os.environ.get("TWILIO_AUTH_TOKEN", "").strip()
+TWILIO_WHATSAPP_FROM = os.environ.get("TWILIO_WHATSAPP_FROM", "").strip()  # +14155238886 (sandbox)
+META_WA_TOKEN = os.environ.get("META_WA_TOKEN", "").strip()
+META_WA_PHONE_NUMBER_ID = os.environ.get("META_WA_PHONE_NUMBER_ID", "").strip()
+META_GRAPH_VERSION = os.environ.get("META_GRAPH_VERSION", "v21.0").strip()
+META_WEBHOOK_VERIFY_TOKEN = os.environ.get("META_WEBHOOK_VERIFY_TOKEN", "").strip()
+# Public https origin that reaches this server (tunnel / Cloud Run). Needed only
+# for Twilio image delivery and Twilio status callbacks; never assume localhost.
+PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", "").strip().rstrip("/")
+MEDIA_URL_TTL_S = float(os.environ.get("SAFEX_MEDIA_URL_TTL_S", "900"))
+DISPATCH_MAX_ATTEMPTS = int(os.environ.get("SAFEX_DISPATCH_MAX_ATTEMPTS", "40"))
+DISPATCH_BACKOFF_MAX_S = float(os.environ.get("SAFEX_DISPATCH_BACKOFF_MAX_S", "30"))
+# where the site is in the world, for the responder's Google Maps link
+SITE_ADDRESS = os.environ.get("SAFEX_SITE_ADDRESS", "").strip()
+SITE_LAT = os.environ.get("SAFEX_SITE_LAT", "").strip()
+SITE_LNG = os.environ.get("SAFEX_SITE_LNG", "").strip()
+
+# ---------------------------------------------------------------------------
+# Google Cloud. Each service switches itself on only when its config is set,
+# and every call goes through the offline outbox, so a dead uplink never
+# blocks detection or the local alarm.
+# ---------------------------------------------------------------------------
+GCP_PROJECT = os.environ.get("GCP_PROJECT", "").strip()
+# service-account JSON used for Pub/Sub, FCM and Cloud Storage
+GOOGLE_APPLICATION_CREDENTIALS = os.environ.get("GOOGLE_APPLICATION_CREDENTIALS", "").strip()
+PUBSUB_TOPIC = os.environ.get("SAFEX_PUBSUB_TOPIC", "").strip()          # e.g. safex-incidents
+PUBSUB_ACK_SUBSCRIPTION = os.environ.get("SAFEX_PUBSUB_ACK_SUB", "").strip()  # e.g. safex-acks-edge
+FCM_TOPIC = os.environ.get("SAFEX_FCM_TOPIC", "").strip()                # e.g. safex-responders
+GCS_BUCKET = os.environ.get("SAFEX_GCS_BUCKET", "").strip()              # snapshot hosting
+RESPONDER_APP_URL = os.environ.get("SAFEX_RESPONDER_URL", "").strip().rstrip("/")  # Cloud Run URL
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-flash-latest").strip()
+SITE_ID = os.environ.get("SAFEX_SITE_ID", "site-1").strip()
 
 # ---------------------------------------------------------------------------
 # Server

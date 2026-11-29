@@ -158,6 +158,21 @@
       </div>
     </div>
 
+    <div class="card dispatch-card reveal" id="dispatchCard">
+      <div class="card-head"><h2><span class="hicon">✆</span> Emergency Dispatch</h2>
+        <div class="head-tools">
+          <span class="pill" id="dspNet" title="Uplink / offline queue">NET —</span>
+          <span class="pill" id="dspProvider">WA —</span>
+        </div></div>
+      <div class="dsp-lat" id="dspLatency"></div>
+      <div id="dspList" class="dsp-list"></div>
+      <div class="dsp-tools">
+        <label class="dsp-outage"><input type="checkbox" id="dspOutage"> Simulate network outage</label>
+        <button class="btn btn-ghost" id="dspTest">Send test WhatsApp</button>
+      </div>
+      <div class="dsp-google" id="dspGoogle"></div>
+    </div>
+
     <div class="card alerts-card reveal">
       <div class="card-head"><h2><span class="hicon">◭</span> Smart Alerts</h2>
         <div class="head-tools">
@@ -325,6 +340,7 @@
 <script src="/js/app.js"></script>
 <script src="/js/floor.js"></script>
 <script src="/js/panels.js"></script>
+<script src="/js/dispatch.js"></script>
 <script src="/js/cameras.js"></script>
 <script src="/js/webcam.js"></script>
 <script src="/js/copilot.js"></script>
